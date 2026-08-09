@@ -51,9 +51,9 @@ from eval.trail import (  # noqa: E402
     load_trail,
     observed_categories,
 )
-from plateau.calibrator import Calibrator  # noqa: E402
-from plateau.detector import Detector, PlateauConfig  # noqa: E402
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.calibrator import Calibrator  # noqa: E402
+from plateau_breaker.detector import Detector, PlateauConfig  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
 #: A detector that needs `trip_after_stall` consecutive stagnant turns cannot
 #: fire on a trace shorter than that, so including such traces would report

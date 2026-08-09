@@ -60,8 +60,8 @@ from typing import Collection
 
 import numpy as np
 
-from plateau.calibrator import NOVELTY_FLOOR, Calibrator
-from plateau.encoder import max_cosine
+from plateau_breaker.calibrator import NOVELTY_FLOOR, Calibrator
+from plateau_breaker.encoder import max_cosine
 
 #: Consecutive unambiguous-loop readings before the breaker trips.
 #: PROVISIONAL -- sweep owns it.
@@ -79,7 +79,7 @@ NOVELTY_ONLY_ACTION_SIM = 0.0
 #:
 #: Both dials are `max_cosine` against this window, so a repetition spaced
 #: further apart than `window_size` is structurally invisible: the detector
-#: cannot see a loop whose period exceeds its own memory. `plateau.breaker`
+#: cannot see a loop whose period exceeds its own memory. `plateau_breaker.breaker`
 #: imports this so the live breaker and the evaluated detector cannot drift.
 #:
 #: Was hard-coded to 8 and swept by nothing. `metrics.json ->

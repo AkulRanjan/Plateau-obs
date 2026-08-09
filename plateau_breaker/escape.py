@@ -34,8 +34,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from plateau.calibrator import NOVELTY_FLOOR
-from plateau.detector import Quadrant, Reading
+from plateau_breaker.calibrator import NOVELTY_FLOOR
+from plateau_breaker.detector import Quadrant, Reading
 
 
 @dataclass(frozen=True)

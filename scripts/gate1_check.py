@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-from plateau.encoder import MiniLMEncoder, cosine, pinned_revision  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder, cosine, pinned_revision  # noqa: E402
 
 # (label, text_a, text_b, expectation, threshold, direction)
 CHECKS = [

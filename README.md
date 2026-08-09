@@ -7,6 +7,86 @@ Every number below was produced by a script in this repository and written to
 `metrics.json`. `scripts/check_readme.py` fails if a figure here is not backed
 by a measurement there.
 
+## Install
+
+```bash
+pip install plateau-breaker
+plateau-breaker download        # one-time, ~90 MB encoder snapshot
+```
+
+The PyPI name is `plateau-breaker`; the import name is `plateau_breaker`.
+(`plateau` on PyPI is an unrelated project.)
+
+`torch` from PyPI defaults to the CUDA build on Linux, which is roughly 2.7 GB <!-- external -->
+of packages Plateau never uses. For a CPU-only install:
+
+```bash
+pip install plateau-breaker --extra-index-url https://download.pytorch.org/whl/cpu
+```
+
+After `download`, the encoder runs offline — there is no network call in the
+decision path and no LLM API at any point. `plateau-breaker status` shows where
+the weights went and which revision is in use.
+
+## Quickstart
+
+Two hooks around a tool call. The agent does not need to know it is being
+watched.
+
+```python
+from plateau_breaker import PlateauGuard
+
+guard = PlateauGuard()          # advisory by default; see "Should you enforce?"
+
+for turn in agent_loop():
+    decision = guard.before_tool(turn.action)
+    if decision is not None and not decision.allowed:
+        break                   # only ever fires when enforce=True
+
+    observation = run_tool(turn.action)
+
+    decision = guard.after_tool(turn.action, observation)
+    if decision.would_block:
+        log.warning("plateau: %s\n%s", decision.reason, decision.message)
+```
+
+`before_tool` is cheap — while the breaker is not OPEN it does nothing, and
+while it is OPEN it answers without embedding anything. `after_tool` is the call
+that embeds: one encode of two texts per turn, single-threaded, on CPU.
+
+That is the same shape as a Strands `BeforeToolCall`/`AfterToolCall` pair or a
+LangChain callback pair. A worked LangGraph wiring is in
+`examples/langgraph_plateau.py`.
+
+Pollers and status checks repeat by design. Declare them, or they will read as
+a loop:
+
+```python
+guard = PlateauGuard(idempotent_tools={"check_build_status"})
+```
+
+That is a declaration by the deployer, not a detection — Plateau cannot tell a
+poller from a stuck loop on its own.
+
+### Should you enforce?
+
+`enforce` defaults to `False`, and the reason is the table further down: on 148
+real annotated agent traces Plateau measures **recall 0.63 at a false-trip rate
+of 0.54**. A blocking default would halt more than half of healthy runs.
+
+So the shipped default observes and reports; `decision.would_block` carries the
+verdict, and `on_trip=` gives you a callback. Turn on `enforce=True` once you
+have measured Plateau against traces of *your* agent — and note the per-split
+numbers differ sharply (false-trip 0.67 on GAIA, 0.25 on SWE-Bench), so pick the
+one that resembles your workload rather than the average.
+
+```python
+guard = PlateauGuard(enforce=True, on_trip=lambda d: alert(d.reason))
+```
+
+Advisory mode does not weaken the zero-cost guarantee: a tripped breaker still
+performs no embedding while OPEN.
+
 ## Design
 
 Two dials per turn:
@@ -120,7 +200,7 @@ Averaging these would hide that they are different problems.
    The full mapping and the raw→canonical category table are in `metrics.json`
    so you can disagree and recompute.
 4. **The annotations needed repair.** The pinned revision holds **31 distinct
-   category strings for ~19 leaves** — casing, pluralisation, a leading space,
+   category strings for 19 leaves** — casing, pluralisation, a leading space,
    and one typo (`Instruction non complience`). Exact-string matching silently
    drops 8 labelled traces. One annotation file has a trailing comma and is not
    valid JSON; it is repaired on load, and the repair is recorded in
@@ -347,12 +427,16 @@ let a red check train people to ignore it.
 
 ## Running it
 
+Reproducing the measurements needs the exact dependency set they were made
+against — that is what the `repro` extra pins.
+
 ```bash
 python3.11 -m venv .venv-pinned && . .venv-pinned/bin/activate
-pip install -e '.[dev,demo]'
+pip install -e '.[dev,demo,repro]'
+python scripts/pin_encoder.py             # one-time weight fetch (the only networked script)
 python scripts/check_env.py --probe
 
-python -m pytest                          # 162 passed, 2 skipped
+python -m pytest                          # 198 passed, 2 skipped
 python scripts/detector_fixtures.py       # the four §6 fixtures
 python eval/sweep.py                      # 576 configs over the fixtures
 python scripts/long_trace_sweep.py        # 576 configs over 16-61 turn traces

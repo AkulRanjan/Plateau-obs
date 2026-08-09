@@ -41,6 +41,19 @@ BERT-Networks*, EMNLP 2019, arXiv:1908.10084.
 | `torch` | 2.5.1 | BSD-3-Clause |
 | `numpy` | 2.2.6 | BSD-3-Clause |
 | `pytest` (dev only) | 8.3.4 | MIT |
+| `httpx` (`demo` extra) | 0.28.1 | BSD-3-Clause |
+| `python-pptx` (`demo` extra) | 1.0.2 | MIT |
+| `langgraph` (`examples` extra) | ≥0.2 | MIT |
+| `langchain-core` (`examples` extra) | ≥0.3 | MIT |
+| `langchain-ollama` (`examples` extra) | ≥0.3 | MIT |
+
+The versions above are the ones the published numbers were measured against and
+are what the `repro` extra installs. The default dependency ranges in
+`pyproject.toml` are wider, so that Plateau can coexist with whatever else is in
+a user's environment; determinism (rule 3) is only claimed against the `repro`
+set. `httpx`, `python-pptx` and the three `langchain*` packages were omitted
+from this table until the package was prepared for distribution — the demo and
+example extras had never been audited because neither ships in the wheel.
 
 ---
 

@@ -12,9 +12,9 @@ import hashlib
 import numpy as np
 import pytest
 
-from plateau.breaker import Breaker, Decision, State
-from plateau.calibrator import Calibrator
-from plateau.detector import Quadrant, Reading
+from plateau_breaker.breaker import Breaker, Decision, State
+from plateau_breaker.calibrator import Calibrator
+from plateau_breaker.detector import Quadrant, Reading
 
 
 class CountingEncoder:
@@ -49,19 +49,23 @@ class CountingEncoder:
         return out
 
 
-def always_trip(action_sim, obs_novelty, calibrator) -> Reading:
+def always_trip(action_sim, obs_novelty, calibrator, idempotent=False) -> Reading:
     return Reading(
         action_sim, obs_novelty, quadrant=Quadrant.LOOP,
         stagnant=True, confident=True, loop_hits=3, stall_hits=3, is_trip=True,
     )
 
 
-def never_trip(action_sim, obs_novelty, calibrator) -> Reading:
+def never_trip(action_sim, obs_novelty, calibrator, idempotent=False) -> Reading:
     return Reading(action_sim, obs_novelty, quadrant=Quadrant.EXPLORE, is_trip=False)
 
 
 def make_breaker(classify=never_trip, **kwargs) -> Breaker:
     """Test breaker with trip_after=3 unless overridden.
+
+    ``enforce=True`` by default here: every test in this file pins the §8 state
+    machine's blocking behaviour, which is exactly what the shipped default
+    (advisory) suppresses. Advisory mode has its own tests below.
 
     In production §6 owns the multi-turn counting and the breaker default is 1.
     But `always_trip` is a fake that reports is_trip on its very first call,
@@ -72,6 +76,7 @@ def make_breaker(classify=never_trip, **kwargs) -> Breaker:
     of it and make the probe trivially succeed.
     """
     kwargs.setdefault("trip_after", 3)
+    kwargs.setdefault("enforce", True)
     return Breaker(encoder=CountingEncoder(), classify=classify, **kwargs)
 
 
@@ -408,7 +413,7 @@ def test_breaker_starts_calibrating():
 
 def test_provisional_parameters_are_flagged():
     """backoff and max_cooldown are not in §5's fixed table; guard the defaults."""
-    from plateau.breaker import BACKOFF, COOLDOWN_TURNS, MAX_COOLDOWN, TRIP_AFTER, WINDOW_SIZE
+    from plateau_breaker.breaker import BACKOFF, COOLDOWN_TURNS, MAX_COOLDOWN, TRIP_AFTER, WINDOW_SIZE
 
     assert TRIP_AFTER == 1   # §6 owns multi-turn counting now
     # 16, from metrics.json -> long_trace_sweep: the usable set is {12, 16, 24}

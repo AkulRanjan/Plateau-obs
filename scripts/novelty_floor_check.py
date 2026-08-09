@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-from plateau.encoder import MiniLMEncoder, cosine  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder, cosine  # noqa: E402
 
 #: The floor under test. This tracks the value actually shipped in
 #: plateau/calibrator.py, so the probe reports on the live floor rather than on
@@ -44,7 +44,7 @@ from plateau.encoder import MiniLMEncoder, cosine  # noqa: E402
 #: it stayed 0.15 after the shipped floor moved to 0.30 -- so the one
 #: `candidate_floor_survives` verdict in metrics.json referred to a value that
 #: was no longer in the code. Importing it makes that class of drift impossible.
-from plateau.calibrator import NOVELTY_FLOOR as CANDIDATE_FLOOR  # noqa: E402
+from plateau_breaker.calibrator import NOVELTY_FLOOR as CANDIDATE_FLOOR  # noqa: E402
 
 # The three readings the floor decision hinges on.
 # (class, label, obs_a, obs_b)

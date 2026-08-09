@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import os
 import random
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -30,13 +31,71 @@ import numpy as np
 
 # --- Determinism contract ----------------------------------------------------
 # Mirrors [tool.plateau] in pyproject.toml. Kept as module constants so that
-# importing plateau.encoder is enough to reproduce a run.
+# importing plateau_breaker.encoder is enough to reproduce a run.
 SEED = 1337
 MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
 ENCODER_DIM = 384
 
+#: The revision this build commits to. Mirrors ``[tool.plateau] encoder_revision``
+#: in pyproject.toml, which does not ship inside the wheel -- this constant does.
+#: ``tests/test_encoder_pin.py`` fails if the two ever disagree.
+PINNED_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+
+
+def _source_checkout_root() -> Path | None:
+    """The repo root when running from a source tree, else None.
+
+    Installed into site-packages there is no pyproject.toml above us, which is
+    exactly how we tell the two situations apart.
+    """
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "pyproject.toml"
+        if candidate.exists():
+            try:
+                text = candidate.read_text(encoding="utf-8")
+            except OSError:  # pragma: no cover - unreadable pyproject
+                return None
+            if 'name = "plateau-breaker"' in text:
+                return parent
+            return None
+    return None
+
+
+def _user_cache_dir() -> Path:
+    """Per-user cache root, without taking a dependency to compute one."""
+    if os.name == "nt":  # pragma: no cover - not exercised on Linux CI
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+        return Path(base) / "plateau-breaker" / "Cache"
+    if sys.platform == "darwin":  # pragma: no cover - not exercised on Linux CI
+        return Path.home() / "Library" / "Caches" / "plateau-breaker"
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return Path(base) / "plateau-breaker"
+
+
+def default_models_dir() -> Path:
+    """Where the weight snapshot lives.
+
+    Three cases, in order:
+
+    1. ``$PLATEAU_MODELS_DIR`` -- an explicit override always wins.
+    2. A source checkout's ``models/`` -- so reproducing metrics.json from a
+       clone behaves exactly as it always has.
+    3. A per-user cache -- the installed case. The old code hard-coded
+       ``Path(__file__).parent.parent / "models"``, which from a wheel resolves
+       to ``site-packages/models``: a directory that may not be writable and is
+       never the right answer.
+    """
+    override = os.environ.get("PLATEAU_MODELS_DIR")
+    if override:
+        return Path(override).expanduser()
+    root = _source_checkout_root()
+    if root is not None:
+        return root / "models"
+    return _user_cache_dir() / "models"
+
+
 #: Absolute path to the local weight cache. Gitignored (rule 5).
-MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+MODELS_DIR = default_models_dir()
 
 #: Written by ``scripts/pin_encoder.py`` after the one-time download, read back
 #: here. ``None`` means "not yet pinned" -- never a plausible-looking guess.
@@ -44,11 +103,26 @@ _REVISION_FILE = MODELS_DIR / "encoder_revision.txt"
 
 
 def pinned_revision() -> str | None:
-    """Return the pinned encoder commit SHA, or None if not yet recorded."""
+    """Return the recorded encoder commit SHA, or None if not yet recorded.
+
+    Reads the snapshot file *only*. ``scripts/check_env.py`` compares this
+    against pyproject to surface determinism drift, so it must keep answering
+    "what is actually on this machine" rather than "what should be".
+    """
     if not _REVISION_FILE.exists():
         return None
     text = _REVISION_FILE.read_text(encoding="utf-8").strip()
     return text or None
+
+
+def resolved_revision() -> str:
+    """The revision to load: what is on disk, else what this build pins.
+
+    The fallback is what makes an installed wheel work at all -- the snapshot
+    file is gitignored and never packaged, so from a wheel ``pinned_revision()``
+    is always None.
+    """
+    return pinned_revision() or PINNED_REVISION
 
 
 def _seed_everything(seed: int = SEED) -> None:
@@ -93,8 +167,8 @@ class MiniLMEncoder:
         allow_download: bool = False,
     ) -> None:
         self.model_id = model_id
-        self.revision = revision if revision is not None else pinned_revision()
-        self.cache_dir = Path(cache_dir) if cache_dir else MODELS_DIR
+        self.revision = revision if revision is not None else resolved_revision()
+        self.cache_dir = Path(cache_dir) if cache_dir else default_models_dir()
         self.allow_download = allow_download
         self._model = None
 
@@ -127,12 +201,24 @@ class MiniLMEncoder:
         from sentence_transformers import SentenceTransformer
 
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self._model = SentenceTransformer(
-            self.model_id,
-            revision=self.revision,
-            cache_folder=str(self.cache_dir),
-            device="cpu",
-        )
+        try:
+            self._model = SentenceTransformer(
+                self.model_id,
+                revision=self.revision,
+                cache_folder=str(self.cache_dir),
+                device="cpu",
+            )
+        except Exception as exc:  # noqa: BLE001 - re-raised with a usable message
+            if self.allow_download:
+                raise
+            raise RuntimeError(
+                f"could not load {self.model_id} from {self.cache_dir}.\n"
+                "The weight snapshot is missing, and downloading is disabled in "
+                "the decision path by design.\n"
+                "Fetch it once with:\n"
+                "    plateau-breaker download\n"
+                "or point PLATEAU_MODELS_DIR at an existing snapshot."
+            ) from exc
         self._model.eval()
 
         dim = self._model.get_sentence_embedding_dimension()

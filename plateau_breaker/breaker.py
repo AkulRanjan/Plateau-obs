@@ -32,15 +32,15 @@ import dataclasses
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, Sequence
+from typing import Callable, Collection, Protocol, Sequence
 
 import numpy as np
 
-from plateau.calibrator import Calibrator
-from plateau.detector import WINDOW_SIZE as DETECTOR_WINDOW_SIZE
-from plateau.detector import Reading
-from plateau.encoder import max_cosine
-from plateau.escape import EscapeTracker
+from plateau_breaker.calibrator import Calibrator
+from plateau_breaker.detector import WINDOW_SIZE as DETECTOR_WINDOW_SIZE
+from plateau_breaker.detector import Reading
+from plateau_breaker.encoder import max_cosine
+from plateau_breaker.escape import EscapeTracker
 
 # --- Fixed parameters (§5). ---------------------------------------------------
 #: §6 (revised) owns the multi-turn accumulation, because TRIP_AFTER_LOOP and
@@ -74,10 +74,19 @@ class State(str, Enum):
 
 
 class Classifier(Protocol):
-    """§6's four-quadrant classifier. Injected, not implemented here."""
+    """§6's four-quadrant classifier. Injected, not implemented here.
+
+    ``idempotent`` mirrors ``Detector.classify``. It was missing here until
+    packaging, which meant the declaration was reachable from the offline eval
+    harness but not from the live breaker path -- i.e. not from any real agent.
+    """
 
     def __call__(
-        self, action_sim: float, obs_novelty: float, calibrator: Calibrator
+        self,
+        action_sim: float,
+        obs_novelty: float,
+        calibrator: Calibrator,
+        idempotent: bool = False,
     ) -> Reading: ...
 
 
@@ -86,6 +95,12 @@ class Decision:
     """What the breaker decided about one turn.
 
     Attributes:
+        allowed: whether the caller may execute this turn. In advisory mode
+            (the default) this is always True -- read ``would_block`` instead.
+        would_block: what the state machine decided, before ``enforce`` was
+            applied. This is the detector's actual verdict and is the field to
+            log, count, or alert on. In enforcing mode it is always
+            ``not allowed``.
         message: the §7 message. On an OPEN decision this carries the turn index,
             both dial readings, and either an escape vector or the explicit
             no-progress statement (invariant I1, tightened).
@@ -99,6 +114,7 @@ class Decision:
     is_probe: bool = False
     embedded: bool = False
     transition: int = 0
+    would_block: bool = False
 
 
 @dataclass
@@ -117,6 +133,21 @@ class Breaker:
             testable with a counting mock.
         classify: §6's classifier.
         calibrator: §5 calibrator. Survives recovery by design.
+        enforce: whether a trip actually stops the agent. **Defaults to False.**
+            On real agent traces (TRAIL, 148 traces) Plateau measures recall
+            0.63 at a false-trip rate of 0.54 -- it would halt more than half of
+            healthy runs. Blocking is therefore opt-in, and advisory is the
+            honest default. The state machine is identical either way; only
+            ``Decision.allowed`` differs. Read ``Decision.would_block`` for the
+            verdict in both modes.
+        on_trip: called with the Decision at the moment the breaker opens
+            (transitions 4 and 8), in either mode. The hook for logging,
+            metrics, or a human-in-the-loop prompt.
+        idempotent_tools: tool names whose repetition is not evidence of a loop
+            -- pollers, status checks. Matched against the leading token of the
+            action text, the same way ``Detector.run`` does it. This is a
+            declaration by the deployer, not a detection: Plateau cannot tell a
+            poller from a stuck loop on its own.
     """
 
     def __init__(
@@ -129,10 +160,17 @@ class Breaker:
         cooldown_turns: int = COOLDOWN_TURNS,
         backoff: float = BACKOFF,
         max_cooldown: int = MAX_COOLDOWN,
+        enforce: bool = False,
+        on_trip: Callable[[Decision], None] | None = None,
+        idempotent_tools: Collection[str] = (),
     ) -> None:
         self.encoder = encoder
         self.classify = classify
         self.calibrator = calibrator if calibrator is not None else Calibrator()
+
+        self.enforce = enforce
+        self.on_trip = on_trip
+        self.idempotent_tools = frozenset(idempotent_tools)
 
         self.trip_after = trip_after
         self.window_size = window_size
@@ -200,9 +238,36 @@ class Breaker:
     def observe(self, action_text: str, observation_text: str) -> Decision:
         """Feed one turn through the state machine.
 
-        Returns a :class:`Decision`. When ``allowed`` is False the caller must
-        not execute the action; ``reason`` and ``escape_vector`` explain why.
+        Returns a :class:`Decision`. In enforcing mode, ``allowed=False`` means
+        the caller must not execute the action. In advisory mode -- the default
+        -- ``allowed`` is always True and ``would_block`` carries the verdict.
+
+        Note that advisory mode does **not** weaken invariant I2: a tripped
+        breaker still performs zero embedding while OPEN. The machine is
+        untouched; only the answer handed back to the caller changes.
         """
+        decision = self._observe(action_text, observation_text)
+
+        # would_block is the machine's verdict, recorded before enforce is
+        # applied, so telemetry reads the same in both modes.
+        decision = dataclasses.replace(decision, would_block=not decision.allowed)
+        if not self.enforce and not decision.allowed:
+            decision = dataclasses.replace(decision, allowed=True)
+
+        # Transitions 4 and 8 are the two ways the breaker opens. Fire once per
+        # opening, not once per refused turn, or a long cooldown spams the hook.
+        if self.on_trip is not None and decision.transition in (4, 8):
+            self.on_trip(decision)
+        return decision
+
+    def _is_idempotent(self, action_text: str) -> bool:
+        """Whether the deployer declared this tool's repetition uninformative."""
+        if not self.idempotent_tools:
+            return False
+        return action_text.split("(")[0].strip() in self.idempotent_tools
+
+    def _observe(self, action_text: str, observation_text: str) -> Decision:
+        """The §8 state machine proper. Always speaks in enforcing terms."""
         # --- transitions 5 and 6: OPEN. No embedding happens here at all. ---
         if self.state is State.OPEN:
             if self.cooldown > 0:
@@ -243,7 +308,12 @@ class Breaker:
             action_sim, probe_novelty = self._dials(action_vec, obs_vec, self._pretrip_window)
 
             probe_reading = self._stamp(
-                self.classify(action_sim, probe_novelty, self.calibrator)
+                self.classify(
+                    action_sim,
+                    probe_novelty,
+                    self.calibrator,
+                    idempotent=self._is_idempotent(action_text),
+                )
             )
             # §7: the probe is a turn like any other and is recorded.
             self.escape.record(
@@ -306,7 +376,14 @@ class Breaker:
 
         # --- transitions 1-4: CALIBRATING and CLOSED ---
         action_sim, obs_novelty = self._dials(action_vec, obs_vec, self.window)
-        reading = self._stamp(self.classify(action_sim, obs_novelty, self.calibrator))
+        reading = self._stamp(
+            self.classify(
+                action_sim,
+                obs_novelty,
+                self.calibrator,
+                idempotent=self._is_idempotent(action_text),
+            )
+        )
 
         # §7: record BEFORE any state decision, so CALIBRATING turns count. The
         # most informative action in a run is often one of the first.

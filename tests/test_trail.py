@@ -183,7 +183,7 @@ def test_formatting_errors_are_never_a_stagnation_label():
 
 
 def test_real_category_variants_collapse_to_one_leaf():
-    """The pinned revision holds 31 distinct strings for ~17 leaves. Exact
+    """The pinned revision holds 31 distinct strings for 19 leaves. Exact
     matching silently drops 8 labelled traces, which would read as a slightly
     better false-trip rate and nothing else. Every string below is one that
     actually appears in the data."""

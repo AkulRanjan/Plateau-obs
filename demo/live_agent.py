@@ -373,16 +373,18 @@ class Reporter:
 
 def build_guard():
     """Construct the Plateau breaker. Imported lazily so unguarded needs nothing."""
-    from plateau.breaker import Breaker
-    from plateau.calibrator import Calibrator
-    from plateau.detector import Detector, PlateauConfig
-    from plateau.encoder import MiniLMEncoder
+    from plateau_breaker.breaker import Breaker
+    from plateau_breaker.calibrator import Calibrator
+    from plateau_breaker.detector import Detector, PlateauConfig
+    from plateau_breaker.encoder import MiniLMEncoder
 
     encoder = MiniLMEncoder().load()
     calibrator = Calibrator()
     detector = Detector(encoder=encoder, calibrator=calibrator, config=PlateauConfig())
+    # enforce=True: --mode plateau demonstrates refusal, so this run blocks.
     breaker = Breaker(
-        encoder=encoder, classify=detector.classify, calibrator=calibrator
+        encoder=encoder, classify=detector.classify, calibrator=calibrator,
+        enforce=True,
     )
     return breaker, encoder
 

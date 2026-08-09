@@ -35,9 +35,9 @@ sys.path.insert(0, str(ROOT))
 os.environ["HF_HUB_OFFLINE"] = "1"
 
 from eval.traces import PRODUCTIVE_PREAMBLE  # noqa: E402
-from plateau.calibrator import NOVELTY_FLOOR, Calibrator  # noqa: E402
-from plateau.detector import Detector, PlateauConfig  # noqa: E402
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.calibrator import NOVELTY_FLOOR, Calibrator  # noqa: E402
+from plateau_breaker.detector import Detector, PlateauConfig  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
 # A productive preamble: varied actions, each returning genuinely new information.
 # This is what a healthy agent looks like, and it is what the calibrator learns

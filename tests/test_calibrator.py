@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from plateau.calibrator import (
+from plateau_breaker.calibrator import (
     ALPHA,
     CONSERVATIVE_DEFAULT,
     HARD_HI,

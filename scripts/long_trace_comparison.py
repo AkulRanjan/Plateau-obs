@@ -36,9 +36,9 @@ from eval.baselines.step_cap import (  # noqa: E402
     detect as step_cap_detect,
 )
 from eval.traces import IDEMPOTENT_TOOLS, TRACES  # noqa: E402
-from plateau.calibrator import Calibrator  # noqa: E402
-from plateau.detector import Detector, PlateauConfig  # noqa: E402
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.calibrator import Calibrator  # noqa: E402
+from plateau_breaker.detector import Detector, PlateauConfig  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
 
 def as_baseline_turns(trace):
