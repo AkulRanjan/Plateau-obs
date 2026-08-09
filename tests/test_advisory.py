@@ -178,7 +178,8 @@ class SpyClassifier:
     def __init__(self) -> None:
         self.calls: list[bool] = []
 
-    def __call__(self, action_sim, obs_novelty, calibrator, idempotent=False):
+    def __call__(self, action_sim, obs_novelty, calibrator, idempotent=False,
+                 causal_repeat=False):
         self.calls.append(idempotent)
         return Reading(
             action_sim, obs_novelty, quadrant=Quadrant.EXPLORE, is_trip=False

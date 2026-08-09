@@ -54940,5 +54940,32 @@
         }
       }
     }
+  },
+  "trail_span_composition": {
+    "scope_note": "String bookkeeping over TRAIL tool+llm spans. No encoder, no detector state. Establishes what the exact-match baselines are matching before their scores are compared against Plateau's.",
+    "span_modes": {
+      "tool": [
+        "TOOL"
+      ],
+      "tool+llm": [
+        "TOOL",
+        "LLM"
+      ]
+    },
+    "mapping": "primary",
+    "min_turns_required": 8,
+    "n_traces": 73,
+    "n_turns": 1383,
+    "verbatim_action_repeats": 283,
+    "verbatim_action_repeat_pct": 20.5,
+    "causal_repeats": 1,
+    "causal_repeat_pct": 0.1,
+    "n_traces_with_a_causal_repeat": 1,
+    "action_repeats_from_llm_spans": 260,
+    "action_repeats_from_tool_spans": 23,
+    "llm_share_of_action_repeats_pct": 91.9,
+    "tool_share_of_action_repeats_pct": 8.1,
+    "exact_args_fires_on_n_traces": 38,
+    "finding": "Actions repeat; action-observation pairs almost never do. The repeats are overwhelmingly scaffold prompt templates on LLM spans, not agent decisions, so exact-match detectors receive a large signal unrelated to agent behaviour and semantic detectors do not."
   }
 }

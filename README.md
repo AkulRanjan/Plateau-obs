@@ -209,6 +209,22 @@ Averaging these would hide that they are different problems.
 5. **Treating an LLM completion as an observation overstates the environment.**
    In a CodeAct loop the model's output *is* the action. `tool` mode is the
    faithful reading, and it is the one with too little data.
+6. **The repeated "actions" are mostly the scaffold's own prompts, and this
+   flatters the exact-match baselines.** In `tool+llm` mode **20.5%** of turns
+   repeat an action verbatim, but only **0.1%** repeat an action *and* its
+   observation. Of those verbatim repeats, **92% are LLM spans** — text like
+   `o3-mini(Earlier we've built a list of facts...)` and
+   `o3-mini(You're still working towards solving this task...)`. Those are
+   OpenDeepResearch re-issuing its own prompt templates on a fixed cycle, not
+   an agent repeating a decision. Only 8% come from tool spans.
+
+   `exact_args` fires on 38 of 73 traces and scores recall 0.5833 at false-trip
+   0.2308, better than Plateau on both. **That comparison is not measuring what
+   it appears to.** A detector keyed on exact action strings is substantially
+   detecting the harness loop; a detector keyed on semantic novelty is not, and
+   is penalised for it. The honest reading is that `tool+llm` mode cannot
+   fairly rank these two families of detector against each other, and `tool`
+   mode — which would — has 14 usable traces and one negative.
 
 ## Live agent benchmark
 

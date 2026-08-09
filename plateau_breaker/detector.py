@@ -135,6 +135,8 @@ class Reading:
     #: does not depend on the calibrator having warmed up, and a loop trip does.
     #: §8 uses exactly that to decide what it may act on while CALIBRATING.
     trip_path: str = ""
+    #: This action had already produced this exact observation before.
+    causal_repeat: bool = False
 
 
 @dataclass
@@ -163,6 +165,20 @@ class PlateauConfig:
     window_size: int = WINDOW_SIZE
     action_only: bool = False
     novelty_only: bool = False
+    #: **Off by default.** When on, a turn whose action has already produced
+    #: this exact observation before is treated as stagnant regardless of what
+    #: the encoder says.
+    #:
+    #: The motivating evidence: `exact_args` -- fifty lines, no embeddings --
+    #: measures false-trip 0.2308 on TRAIL against Plateau's 0.5385, at
+    #: comparable recall. It wins on one fact Plateau discards: an action that
+    #: produces an identical result is unambiguous, where cosine >= ceiling is a
+    #: soft guess. This links the two halves Plateau scores separately, which is
+    #: what "the environment stopped responding differently" actually means.
+    #:
+    #: Default off so no published number moves until it has been measured on
+    #: data it was not designed against.
+    causal_repeat: bool = False
 
     def __post_init__(self) -> None:
         if self.action_only and self.novelty_only:
@@ -176,6 +192,8 @@ class PlateauConfig:
             return "plateau_action_only"
         if self.novelty_only:
             return "plateau_novelty_only"
+        if self.causal_repeat:
+            return "plateau_causal"
         return "plateau"
 
 
@@ -222,6 +240,11 @@ class Detector:
         self.stall_hits = 0
         self.readings: list[Reading] = []
 
+        #: action string -> the observation it last produced. Populated only
+        #: when config.causal_repeat is on. Unbounded, like `readings` and the
+        #: calibrator log; a very long run grows it slowly.
+        self._outcome_cache: dict[str, str] = {}
+
     # -- dials ----------------------------------------------------------------
 
     def dials(self, action_vec, obs_vec) -> tuple[float, float]:
@@ -253,6 +276,7 @@ class Detector:
         action_sim: float,
         obs_novelty: float,
         calibrator: Calibrator,
+        causal_repeat: bool = False,
         idempotent: bool = False,
     ) -> Reading:
         """Apply the §6 predicate and advance the hit counters.
@@ -274,7 +298,11 @@ class Detector:
         """
         action_sim, obs_novelty = self._apply_ablation(action_sim, obs_novelty)
 
-        stagnant = obs_novelty < self.config.novelty_floor
+        # A causal repeat is stagnation by definition: this action has already
+        # produced exactly this result, so the environment has told us nothing
+        # new whatever the embedding distance says. It only ever *adds*
+        # stagnation, never removes it.
+        stagnant = obs_novelty < self.config.novelty_floor or causal_repeat
         confident = action_sim >= calibrator.sim_ceiling
 
         if idempotent:
@@ -309,7 +337,34 @@ class Detector:
             turn_index=self._turn_index,
             sim_ceiling=calibrator.sim_ceiling,
             novelty_floor=self.config.novelty_floor,
+            causal_repeat=causal_repeat,
         )
+
+    def note_outcome(self, action_text: str, observation_text: str) -> bool:
+        """Has this action already produced exactly this observation?
+
+        Records the pair and answers for next time. Returns False always when
+        ``config.causal_repeat`` is off, so the cache costs nothing unless asked
+        for.
+
+        Matching is normalised-exact, not fuzzy, and deliberately so. The signal
+        is only worth having because it is *unambiguous* -- that is what
+        `exact_args` wins on. An embedding comparison here would reintroduce
+        exactly the softness this is meant to sidestep, and a second cosine call
+        would break the one-encode-per-turn budget.
+
+        Keyed on the full action string, so `read_file(path='a')` and
+        `read_file(path='b')` are different actions -- unlike `exact_args`,
+        which keys on tool name plus serialised args and is brittle to argument
+        ordering.
+        """
+        if not self.config.causal_repeat:
+            return False
+        key = " ".join(action_text.split())
+        fingerprint = " ".join(observation_text.split())
+        seen = self._outcome_cache.get(key)
+        self._outcome_cache[key] = fingerprint
+        return seen is not None and seen == fingerprint
 
     def reset_hits(self) -> None:
         """Clear accumulated evidence. Called by the breaker on §8 transition 7."""
@@ -333,7 +388,11 @@ class Detector:
 
         action_sim, obs_novelty = self.dials(action_vec, obs_vec)
         reading = self.classify(
-            action_sim, obs_novelty, self.calibrator, idempotent=idempotent
+            action_sim,
+            obs_novelty,
+            self.calibrator,
+            idempotent=idempotent,
+            causal_repeat=self.note_outcome(action_text, observation_text),
         )
 
         # The gate applies here too: only informative turns teach the baseline.

@@ -87,6 +87,7 @@ class Classifier(Protocol):
         obs_novelty: float,
         calibrator: Calibrator,
         idempotent: bool = False,
+        causal_repeat: bool = False,
     ) -> Reading: ...
 
 
@@ -284,6 +285,18 @@ class Breaker:
             self.on_trip(decision)
         return decision
 
+    def _note_outcome(self, action_text: str, observation_text: str) -> bool:
+        """Delegate the causal-repeat cache to §6, which owns it.
+
+        Reached through the bound classifier, the same way transition 7 reaches
+        `reset_hits` -- so the breaker and the detector share one cache rather
+        than keeping two that can disagree. A classifier without the method
+        (a test stub, an ablation) simply never reports a repeat.
+        """
+        owner = getattr(self.classify, "__self__", None)
+        note = getattr(owner, "note_outcome", None)
+        return bool(note(action_text, observation_text)) if note else False
+
     def _is_idempotent(self, action_text: str) -> bool:
         """Whether the deployer declared this tool's repetition uninformative."""
         if not self.idempotent_tools:
@@ -406,6 +419,7 @@ class Breaker:
                 obs_novelty,
                 self.calibrator,
                 idempotent=self._is_idempotent(action_text),
+                causal_repeat=self._note_outcome(action_text, observation_text),
             )
         )
 

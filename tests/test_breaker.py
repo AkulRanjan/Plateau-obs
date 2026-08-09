@@ -49,14 +49,16 @@ class CountingEncoder:
         return out
 
 
-def always_trip(action_sim, obs_novelty, calibrator, idempotent=False) -> Reading:
+def always_trip(action_sim, obs_novelty, calibrator, idempotent=False,
+                causal_repeat=False) -> Reading:
     return Reading(
         action_sim, obs_novelty, quadrant=Quadrant.LOOP,
         stagnant=True, confident=True, loop_hits=3, stall_hits=3, is_trip=True,
     )
 
 
-def never_trip(action_sim, obs_novelty, calibrator, idempotent=False) -> Reading:
+def never_trip(action_sim, obs_novelty, calibrator, idempotent=False,
+               causal_repeat=False) -> Reading:
     return Reading(action_sim, obs_novelty, quadrant=Quadrant.EXPLORE, is_trip=False)
 
 
