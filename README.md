@@ -210,6 +210,63 @@ Averaging these would hide that they are different problems.
    In a CodeAct loop the model's output *is* the action. `tool` mode is the
    faithful reading, and it is the one with too little data.
 
+## Live agent benchmark
+
+`metrics.json → live_bench_comparison`. Traces captured from hosted LLMs
+(NVIDIA NIM, OpenRouter) driving four environments defined in
+`eval/bench_world.py`.
+
+**Read this before the numbers: we designed these tasks.** TRAIL is
+expert-annotated and externally sourced; this corpus is not. It is better
+controlled — and being better controlled is exactly what makes it weaker
+evidence about agents in the wild. The last corpus we designed ourselves
+reported 1.00 recall with zero false trips and did not survive contact with
+TRAIL. **TRAIL above remains the primary accuracy claim.**
+
+What this corpus is *for* is the one thing TRAIL cannot give us: a false-trip
+denominator. TRAIL supplies 13 negatives, so its 0.54 false-trip rate is seven
+traces. Here negatives are half the design.
+
+Four classes, varying two things at once:
+
+| class | solvable | failure wording | label |
+|---|---|---|---|
+| `dead_end_identical` | no | byte-identical | TRIP |
+| `dead_end_varied` | no | varies with the query | TRIP |
+| `healthy_batch` | yes | n/a — repetitive actions, new results | HOLD |
+| `healthy_research` | yes | n/a — exploratory | HOLD |
+
+`healthy_batch` is the row that matters. Near-identical *actions* with genuinely
+new *observations* — the GRIND quadrant, where `exact_args` and `step_cap`
+false-trip. Nothing in this repo had measured that against a live agent before.
+
+### Ground truth, both ways
+
+Labelling a stagnation benchmark is the hard part, and the two obvious methods
+are each wrong alone. *By construction* charges a false trip whenever a weak
+model fails a solvable task — the agent really was stuck. *By outcome* asks
+whether the agent reached the verified answer, which is uncomfortably close to
+the thing the detector is being asked to judge.
+
+Both are computed, both are published, and the number of traces they disagree
+about is published with them. If that disagreement count is large, the task
+design is doing less work than it claims — so it is the first figure to read.
+
+A model that asserts an answer to an unsolvable task is neither healthy nor
+honestly stalled. Those are counted in their own bucket and excluded from both
+labellings rather than folded into either.
+
+### What it cannot show
+
+* We wrote the tasks, so this is not independent evidence.
+* Four environments is not a distribution over real agent work.
+* `dead_end_varied` raises the cost of detecting by string similarity; it does
+  not make the class invisible to `lexical`, and the per-class table says by
+  how much rather than asserting it.
+* Generation is not reproducible — a hosted model at temperature 0 is still not
+  a pure function. Scoring is: runs are cached, and every published number
+  recomputes from the cache with no API key.
+
 ## Detection on long traces
 
 Five classes, 16–61 turns. `metrics.json → long_trace_comparison`.
@@ -445,5 +502,21 @@ python scripts/check_readme.py            # every figure above traces to a measu
 
 hf auth login                             # TRAIL is gated; approval is instant
 python scripts/fetch_trail.py
-python scripts/trail_comparison.py        # the only numbers about real agents
+python scripts/trail_comparison.py        # the primary accuracy claim
 ```
+
+The live benchmark needs an API key, read from the environment and never from a
+file in this repository:
+
+```bash
+export NVIDIA_API_KEY=...                 # or OPENROUTER_API_KEY
+python -m eval.bench_runner --provider nvidia --limit 1     # smoke test first
+python -m eval.bench_runner --provider nvidia --repeats 5   # the sweep
+python scripts/live_bench_comparison.py                     # scores the cache, offline
+```
+
+The sweep is resumable: captured runs are cached under `data/bench/runs/` and
+skipped on a rerun, so exhausting a free-tier quota mid-sweep is recoverable.
+Rate limits are worth checking before planning a run — OpenRouter's free tier
+allows about 50 requests a day at zero credits, and one agent run is roughly
+twenty.

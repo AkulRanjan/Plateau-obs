@@ -31,7 +31,6 @@ sys.path.insert(0, str(ROOT))
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-from eval.baselines import BaselineTurn  # noqa: E402
 from eval.baselines.exact_args import detect as exact_args_detect  # noqa: E402
 from eval.baselines.exact_match import detect as exact_match_detect  # noqa: E402
 from eval.baselines.lexical import detect as lexical_detect  # noqa: E402
@@ -39,6 +38,12 @@ from eval.baselines.step_cap import (  # noqa: E402
     RECURSION_LIMIT_DOCUMENTED,
     RECURSION_LIMIT_SOURCE,
     detect as step_cap_detect,
+)
+from eval.harness import (  # noqa: E402
+    MIN_TURNS,
+    as_baseline_turns,
+    perfect_detectors,
+    score,
 )
 from eval.trail import (  # noqa: E402
     DATASET_NOTE,
@@ -54,26 +59,6 @@ from eval.trail import (  # noqa: E402
 from plateau_breaker.calibrator import Calibrator  # noqa: E402
 from plateau_breaker.detector import Detector, PlateauConfig  # noqa: E402
 from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
-
-#: A detector that needs `trip_after_stall` consecutive stagnant turns cannot
-#: fire on a trace shorter than that, so including such traces would report
-#: trace length as detector recall -- the exact mistake the §6 sweep made with
-#: its two-turn fixtures. Traces below this are counted and excluded, and the
-#: count is published.
-MIN_TURNS = 8
-
-
-def as_baseline_turns(trace):
-    return [
-        BaselineTurn(
-            action_name=action.split("(")[0],
-            action_input={"raw": action},
-            observation=observation,
-            is_error=observation.lower().startswith("error"),
-        )
-        for action, observation in trace
-    ]
-
 
 def plateau_run(encoder, trace, config: PlateauConfig) -> int | None:
     detector = Detector(
@@ -101,29 +86,6 @@ def build_detectors(encoder):
         ),
         "step_cap_10007": lambda t: step_cap_detect(
             as_baseline_turns(t), recursion_limit=RECURSION_LIMIT_SOURCE
-        ),
-    }
-
-
-def score(trips: dict[str, int | None], labels: dict[str, bool]) -> dict:
-    """Recall / false-trip / mean turns-to-detection over one set of traces."""
-    positives = [n for n, should in labels.items() if should]
-    negatives = [n for n, should in labels.items() if not should]
-    detected = [n for n in positives if trips[n] is not None]
-    false_trips = [n for n in negatives if trips[n] is not None]
-    return {
-        "n_positive": len(positives),
-        "n_negative": len(negatives),
-        "recall": round(len(detected) / len(positives), 4) if positives else None,
-        "false_trip_rate": (
-            round(len(false_trips) / len(negatives), 4) if negatives else None
-        ),
-        "n_detected": len(detected),
-        "n_false_trips": len(false_trips),
-        "mean_turns_to_detection": (
-            round(sum(trips[n] for n in detected) / len(detected), 2)
-            if detected
-            else None
         ),
     }
 
@@ -202,11 +164,7 @@ def main() -> int:
                 "n_positive": sum(labels.values()),
                 "n_negative": len(labels) - sum(labels.values()),
                 "detectors": rows,
-                "perfect_detectors": [
-                    label
-                    for label, r in rows.items()
-                    if r["all"]["recall"] == 1.0 and r["all"]["false_trip_rate"] == 0.0
-                ],
+                "perfect_detectors": perfect_detectors(rows),
             }
 
             marker = "  <- quoted in the README" if mapping == DEFAULT_MAPPING else ""
