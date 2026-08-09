@@ -115,5 +115,16 @@ precision `None`. `perfect_detectors` requires recall 1.0 *and* false-trip 0.0.
 
 **Score the shipped path.** Every accuracy number in this repo was historically
 computed from `Detector.run`, which has no state machine, no warmup gate and no
-cooldown — while users run `Breaker` via `PlateauGuard`. Use
-`eval.harness.breaker_run` and report both when they differ.
+cooldown — while users run `Breaker` via `PlateauGuard`. Before the CALIBRATING
+deadlock was fixed those two disagreed badly: on the live corpus `Detector.run`
+caught 4 of 10 positives and `Breaker` caught **0**.
+
+They now agree exactly — TRAIL 0.6333/0.5385, live benchmark 0.40/0.00 on every
+individual trace, and all five hand-written long traces — so the published
+figures describe both. Keep it that way: score with `eval.harness.breaker_run`
+and report both whenever they differ by anything at all.
+
+And re-measure after changing a fix. An intermediate measurement of a narrower
+version of that fix read 0.4615 false-trip and was briefly reported as
+validating the final code; the final code measures 0.5385. Carrying a number
+forward across a change is how a wrong figure gets published.
