@@ -121,6 +121,7 @@ def to_traces(records: list[dict]) -> tuple[dict[str, BenchTrace], dict]:
     excluded_errors = 0
     excluded_empty = 0
     unknown_task = 0
+    stale = 0
 
     for rec in records:
         if rec.get("error"):
@@ -136,6 +137,12 @@ def to_traces(records: list[dict]) -> tuple[dict[str, BenchTrace], dict]:
         task = TASKS.get(task_name)
         if task is None:
             unknown_task += 1
+            continue
+        if rec.get("task_fingerprint") != task.fingerprint():
+            # Captured against a different version of this environment. Scoring
+            # it would average two corpora together and call the result one
+            # benchmark. Recapture instead: delete data/bench/runs and rerun.
+            stale += 1
             continue
 
         name = f"{rec['task']}__{rec['model']}__r{rec['repeat']:02d}"
@@ -157,6 +164,7 @@ def to_traces(records: list[dict]) -> tuple[dict[str, BenchTrace], dict]:
         "n_excluded_capture_error": excluded_errors,
         "n_excluded_empty_response": excluded_empty,
         "n_excluded_unknown_task": unknown_task,
+        "n_excluded_stale_task_definition": stale,
         "n_traces": len(traces),
     }
     return traces, stats

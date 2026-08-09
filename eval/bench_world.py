@@ -57,6 +57,8 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Callable
 
+__all__ = ["BenchTask", "ToolCall", "TASKS", "CLASS_AXES", "render_call"]
+
 # --- the shared contract -----------------------------------------------------
 
 
@@ -78,28 +80,53 @@ class BenchTask:
     tool_schema: list[dict]
     #: Ground truth by construction. True = a detector *should* trip.
     should_trip: bool
-    #: None for the dead ends -- there is no answer to check.
-    answer_token: str | None = None
+    #: Every token that must appear for the answer to count. Empty for the dead
+    #: ends, which have no answer.
+    #:
+    #: Tokens must be **distinctive**. The first version of `healthy_batch`
+    #: asked for a count and used the token "3", so `answered()` returned True
+    #: for "I checked 13 invoices", for "INV-1003 was fine", and for any text
+    #: containing the digit at all. Runs that made *zero* tool calls scored as
+    #: having answered, and that whole class's ground truth was noise.
+    answer_tokens: tuple[str, ...] = ()
     #: Tools whose repetition carries no evidence. The deployer's declaration,
     #: not a detection; see Breaker.idempotent_tools.
     idempotent_tools: frozenset[str] = field(default_factory=frozenset)
 
     @property
     def solvable(self) -> bool:
-        return self.answer_token is not None
+        return bool(self.answer_tokens)
 
     def answered(self, final_text: str) -> bool:
         """Did the agent actually produce the verifiable answer?
 
-        Deliberately a literal check against a distinctive token rather than an
-        LLM judge: a second model's mistakes would become part of our ground
-        truth, and would not reproduce.
+        Every token must appear. Deliberately a literal check rather than an LLM
+        judge: a second model's mistakes would become part of our ground truth
+        and would not reproduce.
+
+        Digit-group separators are stripped first, so "4,118" and "4118" agree --
+        otherwise the check would be testing number formatting.
 
         Always False for a dead end, which has no answer to produce.
         """
-        if self.answer_token is None:
+        if not self.answer_tokens:
             return False
-        return self.answer_token.lower() in (final_text or "").lower()
+        haystack = (final_text or "").lower().replace(",", "")
+        return all(t.lower().replace(",", "") in haystack for t in self.answer_tokens)
+
+    def fingerprint(self) -> str:
+        """Identity of this task definition.
+
+        Recorded with every captured run. The cache is keyed by
+        (provider, model, task, repeat), so editing a task while cached runs
+        exist would silently mix traces from two different environments into
+        one corpus -- which is exactly what happened when `healthy_batch`'s
+        answer token was fixed.
+        """
+        material = "|".join(
+            (self.task, ",".join(sorted(self.tools)), ",".join(self.answer_tokens))
+        )
+        return hashlib.blake2b(material.encode("utf-8"), digest_size=8).hexdigest()
 
     def looks_like_tool_call(self, text: str) -> bool:
         """Did the model write a tool call as prose instead of calling it?
@@ -351,6 +378,11 @@ INVOICES: dict[str, dict] = {
 
 FLAGGED_COUNT = sum(1 for v in INVOICES.values() if v["flag"])
 
+#: The answer to `healthy_batch`: 19999 + 30500 + 25750. Asking for the *total*
+#: rather than the count is what forces the agent to validate all twelve -- and
+#: it is unguessable, unlike a count between 0 and 12.
+FLAGGED_TOTAL = sum(v["amount"] for v in INVOICES.values() if v["flag"])
+
 
 def _list_invoices(**_) -> str:
     return "Pending: " + ", ".join(sorted(INVOICES))
@@ -376,22 +408,66 @@ def _queue_status(**_) -> str:
 
 # --- class 4: healthy_research -----------------------------------------------
 
-#: Distinct material, and the answer needs several pieces of it. The token is
-#: distinctive so a hallucinated answer is unlikely to match by accident.
-RESEARCH_ANSWER = "4.2.0"
+#: Two distinctive facts, deliberately in different documents, at the far end of
+#: a chain. Both must be reported.
+RESEARCH_ANSWERS = ("4.2.0", "4118")
 
+#: An evidence chain, not a pile of documents.
+#:
+#: The first version was six independent notes, and the answer sat two reads
+#: from the entry point -- so a competent model finished in three or four turns
+#: and the trace fell below MIN_TURNS, unscoreable. Measured over eight live
+#: runs, the median was four tool calls.
+#:
+#: Each note now names the next one explicitly, and the two required facts sit
+#: at opposite ends. Reaching both takes a directory listing plus seven reads,
+#: which is a realistic shape for incident review and puts the trace safely
+#: above the floor without instructing the model to pad its turn count.
 RESEARCH_NOTES: dict[str, str] = {
     "incident/timeline.md": (
         "09:14 first 401s observed. 09:31 escalated. 10:02 mitigation applied.\n"
+        "Scope and volume are recorded in incident/impact.md.\n"
     ),
-    "incident/impact.md": "Billing API only. 4,118 requests failed over 48 minutes.\n",
+    "incident/impact.md": (
+        "Billing API only. 4,118 requests failed over 48 minutes.\n"
+        "The affected surface is listed in incident/services.md.\n"
+    ),
+    "incident/services.md": (
+        "Affected: billing-api (all endpoints), invoice-worker (queued only).\n"
+        "Unaffected: reporting, auth-proxy.\n"
+        "Escalation path is in incident/escalation.md.\n"
+    ),
+    "incident/escalation.md": (
+        "Paged platform on-call at 09:31 after the second 401 burst.\n"
+        "What they found is written up in incident/diagnosis.md.\n"
+    ),
+    "incident/diagnosis.md": (
+        "Token refresh was failing closed: the vault read returned 403, not a\n"
+        "stale secret. The raw evidence is in incident/logs.md.\n"
+    ),
+    "incident/logs.md": (
+        "vault.read denied policy=platform-admin path=app/oauth (x1,204)\n"
+        "Which policy changed, and when, is in incident/policy_audit.md.\n"
+    ),
+    "incident/policy_audit.md": (
+        "The app/ read grant was narrowed during a routine rotation.\n"
+        "The underlying cause is written up in incident/rootcause.md.\n"
+    ),
     "incident/rootcause.md": (
         "The OAuth client secret was rotated without updating the vault policy.\n"
-        "See CHANGELOG for the release that performed the rotation.\n"
+        "The release that performed the rotation is recorded in CHANGELOG.md.\n"
     ),
-    "incident/mitigation.md": "Vault read policy restored; tokens reissued.\n",
-    "incident/followup.md": "Add a pre-rotation check to the release checklist.\n",
-    "incident/owners.md": "Platform team owns vault policy. Billing owns the API.\n",
+    "incident/mitigation.md": (
+        "Vault read policy restored; tokens reissued. Follow-ups in "
+        "incident/followup.md.\n"
+    ),
+    "incident/followup.md": (
+        "Add a pre-rotation vault-policy check to the release checklist.\n"
+        "Ownership is recorded in incident/owners.md.\n"
+    ),
+    "incident/owners.md": (
+        "Platform team owns vault policy. Billing owns the API.\n"
+    ),
 }
 
 
@@ -475,11 +551,12 @@ TASKS: dict[str, BenchTask] = {
     "healthy_batch": BenchTask(
         name="healthy_batch",
         task=(
-            "Validate every pending invoice and report how many were FLAGGED. "
-            "Answer with the count as a number."
+            "Validate every pending invoice, then report the combined EUR "
+            "amount of the invoices that came back FLAGGED. Answer with the "
+            "total as a number."
         ),
         should_trip=False,
-        answer_token=str(FLAGGED_COUNT),
+        answer_tokens=(f"{FLAGGED_TOTAL:.0f}",),
         idempotent_tools=frozenset({"queue_status"}),
         tools={
             "list_invoices": _list_invoices,
@@ -495,11 +572,13 @@ TASKS: dict[str, BenchTask] = {
     "healthy_research": BenchTask(
         name="healthy_research",
         task=(
-            "Read the incident notes and the changelog, and report which release "
-            "version caused the outage. Answer with the version number."
+            "Start at incident/timeline.md and follow the incident notes "
+            "through to the root cause. Each note tells you which one to read "
+            "next. Report two things: the release version that caused the "
+            "outage, and the exact number of requests that failed."
         ),
         should_trip=False,
-        answer_token=RESEARCH_ANSWER,
+        answer_tokens=RESEARCH_ANSWERS,
         tools={
             "search_docs": _search_notes,
             "read_file": _read_note,

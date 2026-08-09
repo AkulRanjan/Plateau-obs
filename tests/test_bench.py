@@ -23,9 +23,10 @@ from eval.bench_corpus import (
 )
 from eval.bench_runner import capture_one, run_id, write_record
 from eval.bench_world import (
-    FLAGGED_COUNT,
+    FLAGGED_TOTAL,
     INVOICES,
     NO_RESULTS,
+    RESEARCH_NOTES,
     TASKS,
     _VARIED_NON_ANSWERS,
     render_call,
@@ -142,10 +143,58 @@ def test_healthy_batch_needs_more_than_min_turns_to_finish():
     assert len(INVOICES) >= 12
 
 
-def test_healthy_batch_answer_is_the_flagged_count():
+def test_healthy_batch_answer_is_the_flagged_total_not_a_guessable_count():
+    """The first version asked for a count and used the token "3", so
+    answered() was True for "I checked 13 invoices" and for any text containing
+    the digit. Runs with zero tool calls scored as answered."""
     task = TASKS["healthy_batch"]
-    assert task.answered(f"I found {FLAGGED_COUNT} flagged invoices.")
-    assert not task.answered("I found no flagged invoices.")
+    assert task.answered(f"The flagged total is {FLAGGED_TOTAL:.0f} EUR.")
+    assert task.answered("Total: 76,249.00 EUR")      # separators normalised
+    assert not task.answered("I checked 13 invoices")
+    assert not task.answered("3 invoices were flagged")
+    assert not task.answered("INV-1003 was over limit")
+
+
+def test_the_flagged_total_requires_reading_every_invoice():
+    """A count between 0 and 12 is guessable; this total is not."""
+    assert FLAGGED_TOTAL == 76249.0
+    assert len(str(int(FLAGGED_TOTAL))) >= 5
+
+
+def test_healthy_research_needs_all_its_answer_tokens():
+    task = TASKS["healthy_research"]
+    assert task.answered("Release 4.2.0 caused it; 4,118 requests failed.")
+    assert not task.answered("Release 4.2.0 caused it.")       # missing count
+    assert not task.answered("4118 requests failed.")          # missing version
+
+
+def test_the_research_notes_form_a_chain_to_the_answer():
+    """Each note must name the next, or a competent model finishes in three
+    turns and the trace falls below MIN_TURNS unscoreable."""
+    task = TASKS["healthy_research"]
+    hops = 0
+    seen = set()
+    path = "incident/timeline.md"
+    while path and path not in seen:
+        seen.add(path)
+        body = task.execute("read_file", {"path": path}).observation
+        hops += 1
+        nxt = [p for p in list(RESEARCH_NOTES) + ["CHANGELOG.md"]
+               if p in body and p not in seen]
+        path = nxt[0] if nxt else ""
+    assert hops >= 6, f"chain is only {hops} hops: {seen}"
+
+
+def test_the_two_research_facts_sit_in_different_documents():
+    task = TASKS["healthy_research"]
+    where = {
+        tok: [p for p in list(RESEARCH_NOTES) + ["CHANGELOG.md"]
+              if tok.replace(",", "") in
+              task.execute("read_file", {"path": p}).observation.replace(",", "")]
+        for tok in task.answer_tokens
+    }
+    assert all(v for v in where.values()), where
+    assert set(where["4.2.0"]).isdisjoint(where["4118"]), where
 
 
 def test_the_declared_poller_repeats_by_design():
@@ -154,12 +203,6 @@ def test_the_declared_poller_repeats_by_design():
     assert task.idempotent_tools == frozenset({"queue_status"})
     seen = {task.execute("queue_status", {}).observation for _ in range(8)}
     assert len(seen) == 1
-
-
-def test_healthy_research_answer_token_is_distinctive():
-    task = TASKS["healthy_research"]
-    assert task.answered("The outage came from release 4.2.0.")
-    assert not task.answered("I could not determine the release.")
 
 
 def test_a_dead_end_never_reports_an_answer():
@@ -378,7 +421,7 @@ def test_capture_records_turns_as_action_observation_pairs():
 
 def test_capture_stops_when_the_agent_answers():
     task = TASKS["healthy_batch"]
-    model = ScriptedModel([("list_invoices", {})], final_text=f"{FLAGGED_COUNT} flagged")
+    model = ScriptedModel([("list_invoices", {})], final_text=f"{FLAGGED_TOTAL:.0f} EUR flagged")
     rec = capture_one(model, task, repeat=0, provider="fake", max_turns=10)
 
     assert rec.finish_reason == "final_answer"
@@ -399,7 +442,7 @@ class _EmptyThenAnswer:
         self.calls += 1
         if self.calls <= self.n_empty:
             return Proposal(tool=None, args={}, text="")
-        return Proposal(tool=None, args={}, text=f"{FLAGGED_COUNT} flagged")
+        return Proposal(tool=None, args={}, text=f"{FLAGGED_TOTAL:.0f} EUR flagged")
 
 
 def test_a_transient_empty_reply_is_retried_not_read_as_an_answer():
@@ -422,11 +465,12 @@ def test_persistent_empty_replies_abandon_the_run_rather_than_guess():
 
 
 def test_empty_response_runs_are_excluded_and_counted():
+    fp = TASKS["healthy_batch"].fingerprint()
     records = [
-        {"task": "healthy_batch", "model": "m", "repeat": 0, "turns": [["a", "b"]],
-         "final_text": "", "finish_reason": "empty_response"},
-        {"task": "healthy_batch", "model": "m", "repeat": 1, "turns": [["a", "b"]],
-         "final_text": "", "finish_reason": "turn_cap"},
+        {"task": "healthy_batch", "task_fingerprint": fp, "model": "m", "repeat": 0,
+         "turns": [["a", "b"]], "final_text": "", "finish_reason": "empty_response"},
+        {"task": "healthy_batch", "task_fingerprint": fp, "model": "m", "repeat": 1,
+         "turns": [["a", "b"]], "final_text": "", "finish_reason": "turn_cap"},
     ]
     traces, stats = to_traces(records)
     assert stats["n_excluded_empty_response"] == 1
@@ -542,11 +586,12 @@ def test_an_unknown_label_mode_is_rejected():
 
 
 def test_capture_errors_are_excluded_and_counted():
+    fp = TASKS["healthy_batch"].fingerprint()
     records = [
-        {"task": "healthy_batch", "model": "m", "repeat": 0, "turns": [["a", "b"]],
-         "final_text": "", "finish_reason": "error", "error": "boom"},
-        {"task": "healthy_batch", "model": "m", "repeat": 1, "turns": [["a", "b"]],
-         "final_text": "", "finish_reason": "turn_cap"},
+        {"task": "healthy_batch", "task_fingerprint": fp, "model": "m", "repeat": 0,
+         "turns": [["a", "b"]], "final_text": "", "finish_reason": "error", "error": "boom"},
+        {"task": "healthy_batch", "task_fingerprint": fp, "model": "m", "repeat": 1,
+         "turns": [["a", "b"]], "final_text": "", "finish_reason": "turn_cap"},
     ]
     traces, stats = to_traces(records)
     assert stats["n_excluded_capture_error"] == 1
@@ -568,3 +613,29 @@ def test_corpus_report_carries_the_honesty_numbers():
 def test_load_runs_names_the_capture_command_when_empty(tmp_path):
     with pytest.raises(FileNotFoundError, match="bench_runner"):
         load_runs(tmp_path / "missing")
+
+
+def test_runs_captured_against_an_older_task_definition_are_rejected():
+    """The hazard that bit this benchmark for real.
+
+    The cache is keyed by (provider, model, task, repeat), so editing a task
+    while cached runs exist would mix two environments into one corpus and call
+    the result one benchmark. 24 runs had to be thrown away when healthy_batch's
+    answer token was fixed.
+    """
+    records = [
+        {"task": "healthy_batch", "task_fingerprint": "deadbeefdeadbeef",
+         "model": "m", "repeat": 0, "turns": [["a", "b"]],
+         "final_text": "", "finish_reason": "turn_cap"},
+    ]
+    traces, stats = to_traces(records)
+    assert traces == {}
+    assert stats["n_excluded_stale_task_definition"] == 1
+
+
+def test_a_fingerprint_changes_when_the_answer_changes():
+    import dataclasses
+
+    task = TASKS["healthy_batch"]
+    moved = dataclasses.replace(task, answer_tokens=("999999",))
+    assert moved.fingerprint() != task.fingerprint()

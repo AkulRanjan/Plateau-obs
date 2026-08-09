@@ -90,6 +90,10 @@ class RunRecord:
     provider: str
     model: str
     task: str
+    #: Identity of the task definition this run was captured against. The cache
+    #: is keyed by (provider, model, task, repeat), so without this an edited
+    #: task would silently mix two environments into one corpus.
+    task_fingerprint: str
     repeat: int
     seed: int
     max_turns: int
@@ -134,6 +138,7 @@ def capture_one(
         provider=provider,
         model=getattr(model, "name", "unknown"),
         task=task.name,
+        task_fingerprint=task.fingerprint(),
         repeat=repeat,
         seed=getattr(model, "seed", 0),
         max_turns=max_turns,
@@ -229,6 +234,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--max-turns", type=int, default=DEFAULT_MAX_TURNS)
     parser.add_argument("--seed", type=int, default=1337)
+    # A turn is one tool call or one short answer. Capping generation keeps a
+    # reasoning model from thinking for minutes and timing the sweep out --
+    # z-ai/glm-5.2 and meta/llama-3.3-70b both read-timed out past 180s on this
+    # account, while the nemotron family answers in 2-7s.
+    parser.add_argument("--max-tokens", type=int, default=1024)
+    parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument(
         "--limit", type=int, default=0, help="stop after N new runs (0 = no limit)"
@@ -269,7 +280,13 @@ def main(argv: list[str] | None = None) -> int:
     failures = 0
     for i, (model_name, task_name, repeat) in enumerate(todo, 1):
         task = TASKS[task_name]
-        model = build_model(args.provider, model=model_name, seed=args.seed)
+        model = build_model(
+            args.provider,
+            model=model_name,
+            seed=args.seed,
+            max_tokens=args.max_tokens,
+            timeout=args.timeout,
+        )
         label = f"[{i}/{len(todo)}] {task_name} r{repeat:02d} {model_name}"
         print(f"{label} ... ", end="", flush=True)
 
