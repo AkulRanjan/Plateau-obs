@@ -127,6 +127,14 @@ class Reading:
     turn_index: int = 0
     sim_ceiling: float = 0.0
     novelty_floor: float = NOVELTY_FLOOR
+    #: Which rule fired: "loop", "stall", or "" when nothing did.
+    #:
+    #: The distinction is load-bearing, not bookkeeping. `stagnant` compares
+    #: novelty against a **fixed** floor; `confident` compares similarity
+    #: against the **calibrated** ceiling. So a stall trip carries evidence that
+    #: does not depend on the calibrator having warmed up, and a loop trip does.
+    #: §8 uses exactly that to decide what it may act on while CALIBRATING.
+    trip_path: str = ""
 
 
 @dataclass
@@ -281,12 +289,15 @@ class Detector:
             self.loop_hits = 0
             self.stall_hits = 0
 
-        is_trip = (
-            self.loop_hits >= self.config.trip_after_loop
-            or self.stall_hits >= self.config.trip_after_stall
-        )
+        loop_trip = self.loop_hits >= self.config.trip_after_loop
+        stall_trip = self.stall_hits >= self.config.trip_after_stall
+        is_trip = loop_trip or stall_trip
+        # A loop trip is the stronger claim (stagnant *and* confident), so it
+        # wins the label when both hold.
+        trip_path = "loop" if loop_trip else ("stall" if stall_trip else "")
 
         return Reading(
+            trip_path=trip_path,
             action_sim=action_sim,
             obs_novelty=obs_novelty,
             quadrant=quadrant(stagnant, confident),

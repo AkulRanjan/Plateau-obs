@@ -102,16 +102,45 @@ def trip(breaker: Breaker) -> Decision:
 # =============================================================================
 
 
-def test_t1_calibrating_stays_calibrating_and_never_trips():
-    """Row 1: turn observed, calibrator.n < min_samples -> CALIBRATING."""
-    breaker = make_breaker(classify=always_trip)  # even with a tripping classifier
+def test_t1_calibrating_observes_and_learns_without_tripping():
+    """Row 1: turn observed, calibrator.n < min_samples -> CALIBRATING.
+
+    A non-tripping classifier stays in CALIBRATING and learns. What it must NOT
+    do is refuse the turn.
+    """
+    breaker = make_breaker()  # never_trip
     decision = breaker.observe("a0", "an informative observation")
 
     assert decision.transition == 1
     assert decision.state is State.CALIBRATING
-    assert decision.allowed is True, "CALIBRATING must never refuse a turn"
+    assert decision.allowed is True, "CALIBRATING must not refuse a healthy turn"
     assert decision.embedded is True
     assert breaker.calibrator.n == 1
+
+
+def test_t1b_calibrating_now_acts_on_a_trip():
+    """Row 1b: a trip while cold opens the breaker. This changed deliberately.
+
+    Row 1 used to read "learn, never trip", and that deadlocked: §5 only learns
+    from *productive* turns, so an agent that stalls early never reaches
+    min_samples, never warms, and could never trip -- the exact condition
+    Plateau exists to catch was the one that stopped it arming. Measured on live
+    agent traces, the shipped Breaker caught 0 of 10 positives where
+    Detector.run caught 4, and three runs sat in CALIBRATING through 12-17 turns
+    of stalling.
+
+    Neither trip rule needs a warm calibrator: `stagnant` uses a fixed floor,
+    and `sim_ceiling` returns CONSERVATIVE_DEFAULT before warmup precisely so it
+    is usable. See tests/test_divergence.py.
+    """
+    breaker = make_breaker(classify=always_trip)
+    decision = breaker.observe("a0", "an informative observation")
+
+    assert decision.transition == 4
+    assert decision.state is State.OPEN
+    assert decision.would_block is True
+    assert "while calibrating" in decision.reason
+    assert breaker.trip_count == 1
 
 
 def test_t2_calibrating_to_closed_freezes_and_logs_initial_ceiling():

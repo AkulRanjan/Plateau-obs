@@ -50,6 +50,88 @@ def as_baseline_turns(trace: Trace) -> list[BaselineTurn]:
     ]
 
 
+def breaker_run(
+    encoder,
+    trace: Trace,
+    config=None,
+    idempotent_tools: Iterable[str] = (),
+) -> int | None:
+    """Run the **shipped** path over a trace. Returns the 0-indexed trip turn.
+
+    `Detector.run` is the raw classifier: it has no state machine, no warmup
+    gate, and no cooldown. `Breaker` is what `PlateauGuard` — and therefore
+    every user — actually runs.
+
+    They disagreed, and the gap was not small. On the live benchmark
+    `Detector.run` caught 4 of 10 positives and `Breaker` caught 0, because
+    three of those four fired while the breaker was still CALIBRATING. Every
+    accuracy figure in this repo was computed from `Detector.run`, so this
+    exists to measure the thing we ship rather than the thing we import.
+
+    Reads `would_block`, not `allowed`, so the answer is the same whether the
+    breaker is enforcing or advisory.
+    """
+    from plateau_breaker.breaker import Breaker
+    from plateau_breaker.calibrator import Calibrator
+    from plateau_breaker.detector import Detector, PlateauConfig
+
+    config = config or PlateauConfig()
+    calibrator = Calibrator(novelty_floor=config.novelty_floor)
+    detector = Detector(encoder=encoder, calibrator=calibrator, config=config)
+    breaker = Breaker(
+        encoder=encoder,
+        classify=detector.classify,
+        calibrator=calibrator,
+        idempotent_tools=idempotent_tools,
+    )
+    for index, (action, observation) in enumerate(trace):
+        if breaker.observe(action, observation).would_block:
+            return index
+    return None
+
+
+def arming_report(encoder, traces: Mapping[str, Trace]) -> dict:
+    """How often the breaker ever armed at all.
+
+    Published because its absence hid a deadlock for the entire life of the
+    project: §5 only learns from *productive* turns, so an agent that stalls
+    early never reaches `min_samples`, never leaves CALIBRATING, and can never
+    trip. A detector that never arms scores a perfect false-trip rate, which
+    looks like success in every other column.
+    """
+    from plateau_breaker.breaker import Breaker
+    from plateau_breaker.calibrator import Calibrator
+    from plateau_breaker.detector import Detector, PlateauConfig
+
+    armed, never, warm_turns = 0, [], []
+    for name, trace in traces.items():
+        calibrator = Calibrator()
+        detector = Detector(
+            encoder=encoder, calibrator=calibrator, config=PlateauConfig()
+        )
+        breaker = Breaker(
+            encoder=encoder, classify=detector.classify, calibrator=calibrator
+        )
+        for action, observation in trace:
+            breaker.observe(action, observation)
+        if calibrator.turns_to_warm is None:
+            never.append(name)
+        else:
+            armed += 1
+            warm_turns.append(calibrator.turns_to_warm)
+
+    total = len(traces)
+    return {
+        "n_traces": total,
+        "n_armed": armed,
+        "arming_rate": round(armed / total, 4) if total else None,
+        "never_armed": sorted(never),
+        "mean_turns_to_arm": (
+            round(sum(warm_turns) / len(warm_turns), 2) if warm_turns else None
+        ),
+    }
+
+
 def score(
     trips: Mapping[str, int | None], labels: Mapping[str, bool]
 ) -> dict:
@@ -68,6 +150,7 @@ def score(
     negatives = [n for n, should in labels.items() if not should]
     detected = [n for n in positives if trips.get(n) is not None]
     false_trips = [n for n in negatives if trips.get(n) is not None]
+    fired = len(detected) + len(false_trips)
     return {
         "n_positive": len(positives),
         "n_negative": len(negatives),
@@ -75,6 +158,12 @@ def score(
         "false_trip_rate": (
             round(len(false_trips) / len(negatives), 4) if negatives else None
         ),
+        # Of everything this detector stopped, how much deserved stopping.
+        # Recall and false-trip alone cannot answer that, and it is the number a
+        # deployer feels: it is the share of interruptions that were justified.
+        # A detector that never fires has precision None, not 1.0.
+        "precision": round(len(detected) / fired, 4) if fired else None,
+        "n_fired": fired,
         "n_detected": len(detected),
         "n_false_trips": len(false_trips),
         "mean_turns_to_detection": (
@@ -84,6 +173,42 @@ def score(
         ),
         "missed": sorted(n for n in positives if trips.get(n) is None),
         "false_tripped": sorted(false_trips),
+    }
+
+
+def turns_saved(
+    trips: Mapping[str, int | None],
+    labels: Mapping[str, bool],
+    lengths: Mapping[str, int],
+) -> dict:
+    """Work avoided on true positives, and work destroyed on false trips.
+
+    The metric a deployer actually cares about, and one no script in this repo
+    computed. Recall says whether a stall was noticed; this says whether
+    noticing it was worth anything. A detector that fires on the last turn of a
+    40-turn stall has perfect recall and saves nothing.
+
+    Signed on purpose: `saved` counts turns after a correct trip, `destroyed`
+    counts turns after an incorrect one. Reporting only the first would be
+    marketing.
+    """
+    saved = [
+        lengths[n] - trips[n]
+        for n, should in labels.items()
+        if should and trips.get(n) is not None
+    ]
+    destroyed = [
+        lengths[n] - trips[n]
+        for n, should in labels.items()
+        if not should and trips.get(n) is not None
+    ]
+    return {
+        "turns_saved_total": sum(saved),
+        "turns_destroyed_total": sum(destroyed),
+        "net_turns_saved": sum(saved) - sum(destroyed),
+        "mean_turns_saved_per_detection": (
+            round(sum(saved) / len(saved), 2) if saved else None
+        ),
     }
 
 

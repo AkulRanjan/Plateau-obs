@@ -223,6 +223,30 @@ class Breaker:
     def _record(self, transition: int) -> None:
         self.transitions.append(transition)
 
+    def _open(self, reading: Reading, action_text: str, reason: str) -> Decision:
+        """Transition 4: go OPEN. Shared by the CLOSED and CALIBRATING paths.
+
+        Freezes the window the recovery probe will be judged against, builds the
+        §7 escape message, and starts the cooldown.
+        """
+        self._pretrip_window = list(self.window)
+        self._open_reason = reason
+        self._open_reading = reading
+        self._open_message = self.escape.message(reading)
+        self.state = State.OPEN
+        self.cooldown = self.cooldown_turns
+        self.trip_count += 1
+        self._record(4)
+        return Decision(
+            allowed=False,
+            state=State.OPEN,
+            reason=self._open_reason,
+            message=self._open_message,
+            reading=reading,
+            embedded=True,
+            transition=4,
+        )
+
     def _stamp(self, reading: Reading) -> Reading:
         """Put the breaker's turn index on a reading.
 
@@ -396,7 +420,47 @@ class Breaker:
         self.turn_index += 1
 
         if self.state is State.CALIBRATING:
-            # Transition 1: learn, never trip.
+            # Transition 1b: a trip is actionable even while cold.
+            #
+            # This used to read "learn, never trip", and that produced a
+            # deadlock. §5 only learns from *productive* turns, so an agent that
+            # stalls early never reaches min_samples, never warms, and the
+            # breaker stays CALIBRATING forever -- the exact condition Plateau
+            # exists to catch is the one that stops it arming. Measured on live
+            # traces: three runs sat in CALIBRATING through 12-17 turns of
+            # stalling, and the shipped Breaker caught 0 of 10 positives where
+            # Detector.run caught 4.
+            #
+            # Both rules are honoured, because neither depends on a warm
+            # calibrator:
+            #
+            #   * `stagnant` compares novelty against a **fixed** floor. No
+            #     calibration is involved at any point.
+            #   * `confident` compares against `sim_ceiling`, which returns
+            #     CONSERVATIVE_DEFAULT (0.85) precisely so it is usable before
+            #     warmup. That is a deliberately high bar, so clearing it cold
+            #     means near-identical actions -- a strong claim, not a guess.
+            #
+            # The obvious worry is a batch job, whose actions are legitimately
+            # near-identical. It is protected by the *floor*, not the ceiling:
+            # each batch turn returns a genuinely new result, so `stagnant` is
+            # False and no rule fires. Verified against healthy_invoice_batch
+            # and the live healthy_batch class, which still do not trip.
+            if reading.is_trip:
+                return self._open(
+                    reading,
+                    action_text,
+                    reason=(
+                        f"loop_hits={reading.loop_hits} "
+                        f"stall_hits={reading.stall_hits} ({reading.trip_path}) "
+                        f"while calibrating; novelty {reading.obs_novelty:.3f} vs "
+                        f"fixed floor {self.novelty_floor}, action_sim "
+                        f"{reading.action_sim:.3f} vs uncalibrated ceiling "
+                        f"{self.calibrator.sim_ceiling:.3f}"
+                    ),
+                )
+
+            # Transition 1: learn.
             self.calibrator.update(action_sim=action_sim, obs_novelty=obs_novelty)
             self.window.append(
                 _WindowEntry(action_text=action_text, action_vec=action_vec, obs_vec=obs_vec)
@@ -432,28 +496,16 @@ class Breaker:
 
         if self.hits >= self.trip_after:
             # Transition 4: open. Freeze the window, emit reason + §7 message.
-            self._pretrip_window = list(self.window)
-            self._open_reason = (
-                f"loop_hits={reading.loop_hits} stall_hits={reading.stall_hits} "
-                f"({reading.quadrant.value}); "
-                f"action_sim {reading.action_sim:.3f} vs ceiling "
-                f"{self.calibrator.sim_ceiling:.3f}, novelty {reading.obs_novelty:.3f} "
-                f"vs floor {self.novelty_floor}"
-            )
-            self._open_reading = reading
-            self._open_message = self.escape.message(reading)
-            self.state = State.OPEN
-            self.cooldown = self.cooldown_turns
-            self.trip_count += 1
-            self._record(4)
-            return Decision(
-                allowed=False,
-                state=State.OPEN,
-                reason=self._open_reason,
-                message=self._open_message,
-                reading=reading,
-                embedded=True,
-                transition=4,
+            return self._open(
+                reading,
+                action_text,
+                reason=(
+                    f"loop_hits={reading.loop_hits} stall_hits={reading.stall_hits} "
+                    f"({reading.quadrant.value}); "
+                    f"action_sim {reading.action_sim:.3f} vs ceiling "
+                    f"{self.calibrator.sim_ceiling:.3f}, novelty "
+                    f"{reading.obs_novelty:.3f} vs floor {self.novelty_floor}"
+                ),
             )
 
         # Transition 3: stay closed. Append, learn (gated), track.
