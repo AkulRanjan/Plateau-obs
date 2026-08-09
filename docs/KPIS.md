@@ -31,6 +31,20 @@ interruptions you got, how many deserved to happen. Recall and false-trip cannot
 be combined into it without knowing the class balance, and the class balance
 differs per corpus.
 
+**Never quote precision without the class balance next to it.** On TRAIL,
+Plateau measures precision 0.84 — 84% of its trips were justified. That reads
+very differently from "false-trips more than half of all healthy runs", and both
+are true of the same run. The reason is base rate: TRAIL is 60 positives to 13
+negatives, **82% positive**, because it is a corpus of annotated *failures*. No
+deployment looks like that. In a real agent fleet where most runs are healthy,
+the same detector at the same operating point would show far worse precision,
+because the negatives it false-trips on would vastly outnumber the positives it
+catches.
+
+So precision is a real KPI and a good one, and quoting it bare would be the most
+flattering number in this repo. Report it as `precision 0.84 (n_pos=60,
+n_neg=13)` or not at all.
+
 **Arming rate exists because its absence hid a deadlock.** §5 only learns from
 *productive* turns, so an agent that stalls early never reaches `min_samples`,
 never leaves CALIBRATING, and can never trip. A detector that never arms scores
