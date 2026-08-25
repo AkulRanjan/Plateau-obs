@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from plateau.calibrator import HARD_HI, HARD_LO, Calibrator  # noqa: E402
+from plateau_breaker.calibrator import HARD_HI, HARD_LO, Calibrator  # noqa: E402
 
 # Synthetic action-similarity streams standing in for two trace shapes. Labelled
 # synthetic because they are: the real per-class numbers come from the harness

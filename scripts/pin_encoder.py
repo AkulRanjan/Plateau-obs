@@ -40,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from plateau.encoder import MODEL_ID, MODELS_DIR  # noqa: E402
+from plateau_breaker.encoder import MODEL_ID, MODELS_DIR  # noqa: E402
 
 
 def resolve_revision(model_id: str) -> str:

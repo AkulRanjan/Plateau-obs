@@ -52,10 +52,10 @@ from eval.traces import (  # noqa: E402
     PREAMBLE_LENGTH,
     RUNAWAY_PARAPHRASE_LOOP,
 )
-from plateau.breaker import Breaker, State  # noqa: E402
-from plateau.calibrator import Calibrator  # noqa: E402
-from plateau.detector import Detector, PlateauConfig, Quadrant  # noqa: E402
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.breaker import Breaker, State  # noqa: E402
+from plateau_breaker.calibrator import Calibrator  # noqa: E402
+from plateau_breaker.detector import Detector, PlateauConfig, Quadrant  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
 # --- cost model: ASSUMPTIONS, not measurements -------------------------------
 # Pricing is published (Claude Opus 5, $5/$25 per 1M input/output tokens).
@@ -202,8 +202,10 @@ def scene_loop(encoder: MiniLMEncoder, delay: float) -> dict:
     baseline_trip = exact_match_detect(baseline_turns)
 
     detector = Detector(encoder=encoder, calibrator=Calibrator(), config=PlateauConfig())
+    # enforce=True: the demo exists to show the breaker STOPPING a loop. The
+    # shipped default is advisory -- see Breaker's docstring for why.
     breaker = Breaker(encoder=encoder, classify=detector.classify,
-                      calibrator=detector.calibrator)
+                      calibrator=detector.calibrator, enforce=True)
 
     headers("  exact-match baseline (OpenHands)", "  Plateau")
 

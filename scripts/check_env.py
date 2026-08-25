@@ -102,7 +102,7 @@ def main() -> int:
     declared = re.search(
         r'^encoder_revision\s*=\s*"([^"]+)"', PYPROJECT.read_text(encoding="utf-8"), re.M
     )
-    from plateau.encoder import pinned_revision
+    from plateau_breaker.encoder import pinned_revision
 
     runtime = pinned_revision()
     declared_rev = declared.group(1) if declared else None
@@ -118,7 +118,7 @@ def main() -> int:
         print()
         committed = committed_encoder()
         try:
-            from plateau.encoder import MiniLMEncoder
+            from plateau_breaker.encoder import MiniLMEncoder
 
             fingerprint = MiniLMEncoder().load().fingerprint()
         except Exception as exc:  # noqa: BLE001 - report, never crash

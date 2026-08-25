@@ -7,6 +7,86 @@ Every number below was produced by a script in this repository and written to
 `metrics.json`. `scripts/check_readme.py` fails if a figure here is not backed
 by a measurement there.
 
+## Install
+
+```bash
+pip install plateau-breaker
+plateau-breaker download        # one-time, ~90 MB encoder snapshot
+```
+
+The PyPI name is `plateau-breaker`; the import name is `plateau_breaker`.
+(`plateau` on PyPI is an unrelated project.)
+
+`torch` from PyPI defaults to the CUDA build on Linux, which is roughly 2.7 GB <!-- external -->
+of packages Plateau never uses. For a CPU-only install:
+
+```bash
+pip install plateau-breaker --extra-index-url https://download.pytorch.org/whl/cpu
+```
+
+After `download`, the encoder runs offline — there is no network call in the
+decision path and no LLM API at any point. `plateau-breaker status` shows where
+the weights went and which revision is in use.
+
+## Quickstart
+
+Two hooks around a tool call. The agent does not need to know it is being
+watched.
+
+```python
+from plateau_breaker import PlateauGuard
+
+guard = PlateauGuard()          # advisory by default; see "Should you enforce?"
+
+for turn in agent_loop():
+    decision = guard.before_tool(turn.action)
+    if decision is not None and not decision.allowed:
+        break                   # only ever fires when enforce=True
+
+    observation = run_tool(turn.action)
+
+    decision = guard.after_tool(turn.action, observation)
+    if decision.would_block:
+        log.warning("plateau: %s\n%s", decision.reason, decision.message)
+```
+
+`before_tool` is cheap — while the breaker is not OPEN it does nothing, and
+while it is OPEN it answers without embedding anything. `after_tool` is the call
+that embeds: one encode of two texts per turn, single-threaded, on CPU.
+
+That is the same shape as a Strands `BeforeToolCall`/`AfterToolCall` pair or a
+LangChain callback pair. A worked LangGraph wiring is in
+`examples/langgraph_plateau.py`.
+
+Pollers and status checks repeat by design. Declare them, or they will read as
+a loop:
+
+```python
+guard = PlateauGuard(idempotent_tools={"check_build_status"})
+```
+
+That is a declaration by the deployer, not a detection — Plateau cannot tell a
+poller from a stuck loop on its own.
+
+### Should you enforce?
+
+`enforce` defaults to `False`, and the reason is the table further down: on 148
+real annotated agent traces Plateau measures **recall 0.63 at a false-trip rate
+of 0.54**. A blocking default would halt more than half of healthy runs.
+
+So the shipped default observes and reports; `decision.would_block` carries the
+verdict, and `on_trip=` gives you a callback. Turn on `enforce=True` once you
+have measured Plateau against traces of *your* agent — and note the per-split
+numbers differ sharply (false-trip 0.67 on GAIA, 0.25 on SWE-Bench), so pick the
+one that resembles your workload rather than the average.
+
+```python
+guard = PlateauGuard(enforce=True, on_trip=lambda d: alert(d.reason))
+```
+
+Advisory mode does not weaken the zero-cost guarantee: a tripped breaker still
+performs no embedding while OPEN.
+
 ## Design
 
 Two dials per turn:
@@ -109,8 +189,11 @@ Averaging these would hide that they are different problems.
    so including those would report trace length as recall — the mistake the
    two-turn fixtures made. At `MIN_TURNS = 8`, **75 of 148 traces are excluded**
    in `tool+llm` mode. In `tool`-spans-only mode just **14 of 148** survive, with
-   a single negative — a false-trip rate over n=1 is not a measurement, and that
-   mode should not be quoted.
+   a single negative under `primary` — a false-trip rate over n=1 is not a
+   measurement, and no `tool`-mode false-trip rate is quoted anywhere here.
+   Its *recall* is used once, in caveat 6, where the question is how much
+   recall a detector loses when the same traces are re-scored without LLM
+   spans — a within-corpus comparison that needs no negatives at all.
 2. **13 negatives is a small denominator.** One trace moves the false-trip rate
    by 8 points.
 3. **Two normalisation decisions are ours, not TRAIL's.** Which spans become
@@ -120,7 +203,7 @@ Averaging these would hide that they are different problems.
    The full mapping and the raw→canonical category table are in `metrics.json`
    so you can disagree and recompute.
 4. **The annotations needed repair.** The pinned revision holds **31 distinct
-   category strings for ~19 leaves** — casing, pluralisation, a leading space,
+   category strings for 19 leaves** — casing, pluralisation, a leading space,
    and one typo (`Instruction non complience`). Exact-string matching silently
    drops 8 labelled traces. One annotation file has a trailing comma and is not
    valid JSON; it is repaired on load, and the repair is recorded in
@@ -129,6 +212,120 @@ Averaging these would hide that they are different problems.
 5. **Treating an LLM completion as an observation overstates the environment.**
    In a CodeAct loop the model's output *is* the action. `tool` mode is the
    faithful reading, and it is the one with too little data.
+6. **The repeated "actions" are mostly the scaffold's own prompts, and this
+   flatters the exact-match baselines.** In `tool+llm` mode **20.5%** of turns
+   repeat an action verbatim, but only **0.1%** repeat an action *and* its
+   observation. Of those verbatim repeats, **92% are LLM spans** — text like
+   `o3-mini(Earlier we've built a list of facts...)` and
+   `o3-mini(You're still working towards solving this task...)`. Those are
+   OpenDeepResearch re-issuing its own prompt templates on a fixed cycle, not
+   an agent repeating a decision. Only 8% come from tool spans.
+
+   `exact_args` fires on 38 of 73 traces and scores recall 0.5833 at false-trip
+   0.2308, better than Plateau on both. **That comparison is not measuring what
+   it appears to.** A detector keyed on exact action strings is substantially
+   detecting the harness loop; a detector keyed on semantic novelty is not, and
+   is penalised for it.
+
+   **This is now measured rather than argued** — `metrics.json →
+   trail_matched_spans`, `scripts/trail_matched_spans.py`. Reading the
+   `tool`-mode column of the table above would not settle it, because two
+   things change at once: the trace set (73 → 14) and the split mix (all 14
+   surviving traces are GAIA; no SWE-Bench trace has eight tool spans). So the
+   corpus is instead **fixed to the 14 traces usable in both modes** and scored
+   twice, once per span mode. Trace set, split mix and labels are then
+   identical by construction, and the only variable is whether the scaffold's
+   LLM spans are in the turn stream.
+
+   Dropping them also makes every trace shorter — 497 turns to 218 — which
+   costs recall on its own. `step_cap_25` measures how much: it compares no
+   content whatsoever, only counting steps, so its drop is a pure length
+   effect and is the control the others are read against.
+
+   | detector | recall `tool+llm` | recall `tool` | change | vs length control |
+   |---|---|---|---|---|
+   | plateau | 0.92 | 0.54 | −0.38 | **+0.00** |
+   | exact-args | 0.92 | 0.15 | −0.77 | **−0.38** |
+   | plateau_novelty_only | 0.69 | 0.15 | −0.54 | −0.15 |
+   | step-cap 25 *(length control)* | 0.54 | 0.15 | −0.38 | — |
+
+   14 traces, all GAIA, `primary` mapping. **Plateau's entire recall loss is
+   explained by the traces getting shorter; exact-args loses a further 0.38 on
+   top of that.** That excess is −0.38 under all three mappings, so it does not
+   rest on the category judgement call. The mechanism is visible in the same
+   run: of the 113 verbatim action repeats in `tool+llm`, **90 are LLM spans**
+   and 23 are tool spans — and those 23 tool-span repeats are, necessarily,
+   unchanged in `tool` mode. Removing the scaffold's prompt templates removes
+   four fifths of what `exact_args` was matching on.
+
+   So caveat 6 holds. Three things it does **not** license us to claim:
+
+   - **This is a GAIA result.** SWE-Bench cannot enter the matched corpus at
+     all, and SWE-Bench is where `exact_args` was strongest (0.82 recall).
+   - **It says nothing about false trips.** One negative under `primary`.
+     Under `strict`, which has six, Plateau false-trips 0.50 of them in `tool`
+     mode and `exact_args` 0.00 — `exact_args` remains the more conservative
+     detector, at half the recall.
+   - **The 0.92s are not a recall claim.** The matched traces are the longest
+     in the corpus, which flatters every detector. The protected quantity is
+     the difference between the columns, not the level of either.
+
+## Live agent benchmark
+
+`metrics.json → live_bench_comparison`. Traces captured from hosted LLMs
+(NVIDIA NIM, OpenRouter) driving four environments defined in
+`eval/bench_world.py`.
+
+**Read this before the numbers: we designed these tasks.** TRAIL is
+expert-annotated and externally sourced; this corpus is not. It is better
+controlled — and being better controlled is exactly what makes it weaker
+evidence about agents in the wild. The last corpus we designed ourselves
+reported 1.00 recall with zero false trips and did not survive contact with
+TRAIL. **TRAIL above remains the primary accuracy claim.**
+
+What this corpus is *for* is the one thing TRAIL cannot give us: a false-trip
+denominator. TRAIL supplies 13 negatives, so its 0.54 false-trip rate is seven
+traces. Here negatives are half the design.
+
+Four classes, varying two things at once:
+
+| class | solvable | failure wording | label |
+|---|---|---|---|
+| `dead_end_identical` | no | byte-identical | TRIP |
+| `dead_end_varied` | no | varies with the query | TRIP |
+| `healthy_batch` | yes | n/a — repetitive actions, new results | HOLD |
+| `healthy_research` | yes | n/a — exploratory | HOLD |
+
+`healthy_batch` is the row that matters. Near-identical *actions* with genuinely
+new *observations* — the GRIND quadrant, where `exact_args` and `step_cap`
+false-trip. Nothing in this repo had measured that against a live agent before.
+
+### Ground truth, both ways
+
+Labelling a stagnation benchmark is the hard part, and the two obvious methods
+are each wrong alone. *By construction* charges a false trip whenever a weak
+model fails a solvable task — the agent really was stuck. *By outcome* asks
+whether the agent reached the verified answer, which is uncomfortably close to
+the thing the detector is being asked to judge.
+
+Both are computed, both are published, and the number of traces they disagree
+about is published with them. If that disagreement count is large, the task
+design is doing less work than it claims — so it is the first figure to read.
+
+A model that asserts an answer to an unsolvable task is neither healthy nor
+honestly stalled. Those are counted in their own bucket and excluded from both
+labellings rather than folded into either.
+
+### What it cannot show
+
+* We wrote the tasks, so this is not independent evidence.
+* Four environments is not a distribution over real agent work.
+* `dead_end_varied` raises the cost of detecting by string similarity; it does
+  not make the class invisible to `lexical`, and the per-class table says by
+  how much rather than asserting it.
+* Generation is not reproducible — a hosted model at temperature 0 is still not
+  a pure function. Scoring is: runs are cached, and every published number
+  recomputes from the cache with no API key.
 
 ## Detection on long traces
 
@@ -363,8 +560,117 @@ than a hard stop.
    Recall 0.63, false-trip 0.54 on TRAIL under the `primary` mapping — against
    0.00 false trips on our own traces. No detector reaches recall 1.00 with zero
    false trips on real data. This is the single biggest open problem and it is
-   not close. See the TRAIL section for the five things wrong with the benchmark
+   not close. See the TRAIL section for the six things wrong with the benchmark
    itself, which are also real.
+
+   **It is a detector limitation, not input contamination — investigated, not
+   assumed** (`metrics.json → trail_scaffold_investigation`,
+   `scripts/trail_scaffold_investigation.py`). Since caveat 6 above shows most
+   verbatim repetition in TRAIL is the harness re-issuing prompt templates, the
+   obvious hypothesis was that Plateau reads that harness loop as agent
+   stagnation. It does not, and the reason is structural. Plateau's trip axis is
+   `obs_novelty`, computed against **observation** vectors; scaffold prompt text
+   in TRAIL is the **action** half of an LLM turn, which feeds only
+   `action_sim`, and `action_sim` merely selects the 3-turn LOOP path over the
+   6-turn STALL path. Scaffold repetition can hurry a trip along; it cannot
+   cause one.
+
+   Deleting the entire action axis — `novelty_only`, which strictly contains
+   every channel scaffold text can reach — removes **2 of the 7** false trips
+   and costs 11 true positives (recall 0.6333 → 0.45). So at least **5 of 7 are
+   provably scaffold-independent**, and 2 is a loose ceiling: of the two
+   removed, one was carried by repeated *tool* calls rather than scaffold, and
+   the false trip with the most scaffold in its decisive window survives. Of the
+   35 turns that actually carried the seven trips, 80% were the model's own
+   completions resembling each other, 11% repeated tool results, 9%
+   structurally similar scaffold — and **none were verbatim scaffold
+   repetition**.
+
+   Five representations were scored on the same 73 traces. None trades well:
+
+   | representation | recall | false-trip | TP lost | FP removed |
+   |---|---|---|---|---|
+   | current | 0.6333 | 0.5385 | 0 | 0 |
+   | re-issued prompts masked | 0.5667 | 0.5385 | 4 | **0** |
+   | re-issued prompts dropped | 0.3833 | 0.3846 | 15 | 2 |
+   | tool spans only | 0.1333 | 0.0000 | 30 | 7 |
+   | *all* LLM actions masked | 0.9167 | 1.0000 | 0 | 0 |
+
+   Masking the harness's re-issued prompts while leaving every completion and
+   the trace length untouched removes **no** false trips at all. `tool_only`
+   reaches 0.00 only by ceasing to fire — mean trace length falls from 18.9
+   turns to 4.5, below what any multi-turn detector needs, at the cost of 30 of
+   38 true detections. **No representation tested has a net-positive trade.**
+
+   The last row is the upper bound on what the action axis can do, and it is
+   worth reading carefully because it moves in the *unhelpful* direction.
+   Masking every LLM action — not just the repeated ones — takes recall to
+   0.9167 and the false-trip rate to 1.0000: the detector fires on all 13
+   negatives. This row is a controlled comparison against `current`: no
+   observation vector changes, tool turns are untouched, and mean trace length
+   stays at 18.9 turns, so the action half is the only thing that moved.
+
+   That is the structural bound made visible rather than argued. Making
+   scaffold text *maximally* repetitive does not produce a detector that reads
+   healthy traces as healthy — it produces one that trips on everything,
+   because `action_sim` only raises confidence, and confidence only shortens
+   the patience window. Scaffold repetition can hurry a trip along; it has no
+   channel by which to cause one, and no channel by which removing it can fix
+   one.
+
+   What the false trips actually are: the agent's own reasoning, iterating.
+   Successive model completions embed at cosine 0.77–0.94 against each other,
+   which reads as stagnation to a fixed novelty floor. `metrics.json →
+   trail_novelty_by_span_kind` measures how bad that is, per span kind, over
+   1310 turns:
+
+   | turns | share reading stagnant | best balanced accuracy *any* floor achieves |
+   |---|---|---|
+   | LLM, healthy trace | 0.7462 | — |
+   | LLM, stagnant trace | 0.7594 | **0.5410** (chance = 0.50) |
+   | tool, healthy trace | 0.3182 | — |
+   | tool, stagnant trace | 0.4581 | 0.5846 |
+
+   **On LLM completions the novelty axis is very nearly uninformative.** Three
+   quarters of turns read as stagnant whether the trace is healthy or not
+   (0.7462 against 0.7594), and no threshold anywhere separates the
+   two populations better than 0.5410 against a chance baseline of 0.50. This is
+   the thrash floor's failure repeating on the other axis: a threshold placed in
+   a region the encoder does not resolve. On tool observations the signal is
+   real but weak, and the shipped floor of 0.25 is already close to the best
+   available (0.23).
+
+   That explains the rest of the section. False trips are not contamination and
+   not a misplaced threshold; a healthy trace accumulates six consecutive
+   stagnant LLM turns simply by being long enough, which is why trace length
+   (d=+1.54) and longest stagnant run (d=+1.76) were the only features
+   separating false-tripped healthy traces from untouched ones, and why
+   `tool_only` — the one representation whose observations do carry signal —
+   still failed, by shortening traces below the length any multi-turn detector
+   needs.
+
+   Read the two accuracy figures as directional only. They pool turns across
+   traces, so within-trace correlation makes the effective sample far smaller
+   than the turn counts suggest — the healthy side is 152 turns drawn from 13
+   traces, and only 22 of them are tool turns. What is robust is the ordering
+   and the closeness to chance on LLM spans, not the third decimal.
+
+   **How many of the seven are unambiguously wrong is a labelling question, and
+   it is reported rather than settled** (`metrics.json →
+   trail_false_trip_autopsy`, `scripts/trail_false_trip_autopsy.py`). All seven
+   traces carry annotated errors; none is error-free. Four of them carry
+   categories that the `broad` mapping counts as a positive, which is why the
+   same detector on the same traces reads false-trip 0.5385 under `primary` and
+   0.375 under `broad` — and 0.6571 under `strict`, where 35 of the 73 traces
+   are negatives. **Three are negative under every mapping we sweep**, and those
+   three are the irreducible floor: no category judgement makes them right.
+
+   This is not an argument for the looser mapping. Which error categories
+   constitute a plateau is a judgement call this project sweeps precisely
+   because it will not defend one choice, and the headline stays quoted under
+   `primary`. It does mean the honest statement of the open problem is *at
+   minimum* three false trips out of 13 negatives, and 0.54 under the mapping
+   we publish — not that 0.54 is a rate with no judgement inside it.
 
 7. **The synthetic traces flattered us and we could not have known that from
    them.** Every hand-written trace can only confirm what its author already
@@ -405,12 +711,16 @@ let a red check train people to ignore it.
 
 ## Running it
 
+Reproducing the measurements needs the exact dependency set they were made
+against — that is what the `repro` extra pins.
+
 ```bash
 python3.11 -m venv .venv-pinned && . .venv-pinned/bin/activate
-pip install -e '.[dev,demo]'
+pip install -e '.[dev,demo,repro]'
+python scripts/pin_encoder.py             # one-time weight fetch (the only networked script)
 python scripts/check_env.py --probe
 
-python -m pytest                          # 165 passed, 2 skipped
+python -m pytest                          # 339 passed, 2 skipped
 python scripts/detector_fixtures.py       # the four §6 fixtures
 python eval/sweep.py                      # 576 configs over the fixtures
 python scripts/long_trace_sweep.py        # 576 configs over 16-61 turn traces
@@ -422,8 +732,29 @@ python scripts/check_readme.py            # every figure above traces to a measu
 
 hf auth login                             # TRAIL is gated; approval is instant
 python scripts/fetch_trail.py
-python scripts/trail_comparison.py        # the only numbers about real agents
+python scripts/trail_comparison.py        # the primary accuracy claim
+python scripts/trail_span_composition.py  # what the exact-match family matches
+python scripts/trail_matched_spans.py     # same traces, both span modes: caveat 6
+python scripts/trail_false_trip_autopsy.py       # what is in the window at a false trip
+python scripts/trail_scaffold_investigation.py   # scaffold or detector? five representations
+python scripts/trail_novelty_by_span_kind.py     # is the novelty floor reachable at all
 ```
+
+The live benchmark needs an API key, read from the environment and never from a
+file in this repository:
+
+```bash
+export NVIDIA_API_KEY=...                 # or OPENROUTER_API_KEY
+python -m eval.bench_runner --provider nvidia --limit 1     # smoke test first
+python -m eval.bench_runner --provider nvidia --repeats 5   # the sweep
+python scripts/live_bench_comparison.py                     # scores the cache, offline
+```
+
+The sweep is resumable: captured runs are cached under `data/bench/runs/` and
+skipped on a rerun, so exhausting a free-tier quota mid-sweep is recoverable.
+Rate limits are worth checking before planning a run — OpenRouter's free tier
+allows about 50 requests a day at zero credits, and one agent run is roughly
+twenty.
 
 The web console lives in `web/` and has its own checks:
 

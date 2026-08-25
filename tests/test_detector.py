@@ -14,8 +14,8 @@ import pytest
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-from plateau.calibrator import Calibrator  # noqa: E402
-from plateau.detector import (  # noqa: E402
+from plateau_breaker.calibrator import Calibrator  # noqa: E402
+from plateau_breaker.detector import (  # noqa: E402
     TRIP_AFTER_LOOP,
     TRIP_AFTER_STALL,
     Detector,
@@ -23,7 +23,7 @@ from plateau.detector import (  # noqa: E402
     Quadrant,
     quadrant,
 )
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 from scripts.detector_fixtures import FIXTURES, PREAMBLE  # noqa: E402
 
 
@@ -340,8 +340,8 @@ def test_explicit_window_kwarg_still_overrides_the_config(encoder):
 def test_breaker_and_detector_share_one_window_constant():
     """If these two drift, the live demo behaves differently from every number
     in metrics.json and nothing else in the suite would notice."""
-    from plateau import breaker as breaker_module
-    from plateau.detector import WINDOW_SIZE
+    from plateau_breaker import breaker as breaker_module
+    from plateau_breaker.detector import WINDOW_SIZE
 
     assert breaker_module.WINDOW_SIZE is WINDOW_SIZE
 

@@ -31,7 +31,7 @@ from examples.langgraph_plateau import (  # noqa: E402
 def _guard() -> PlateauGuard:
     pytest.importorskip("sentence_transformers")
     try:
-        return PlateauGuard()
+        return PlateauGuard(enforce=True)
     except Exception:  # noqa: BLE001 - weights not downloaded here
         pytest.skip("encoder weights unavailable")
 

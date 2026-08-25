@@ -39,48 +39,15 @@ from demo.live_world import TASK, TOOL_SCHEMA, execute, render_call  # noqa: E40
 # the adapter — the only Plateau-aware code in this file
 # ---------------------------------------------------------------------------
 
-
-class PlateauGuard:
-    """Two hooks around a tool call. Framework-agnostic on purpose.
-
-    `before_tool` is cheap: while the breaker is not OPEN it does nothing at
-    all, and when it is OPEN it answers without embedding anything. `after_tool`
-    is where the encoder runs, on turns that actually happened.
-    """
-
-    def __init__(self, breaker: Any | None = None) -> None:
-        if breaker is None:
-            from plateau.breaker import Breaker
-            from plateau.calibrator import Calibrator
-            from plateau.detector import Detector, PlateauConfig
-            from plateau.encoder import MiniLMEncoder
-
-            encoder = MiniLMEncoder().load()
-            calibrator = Calibrator()
-            detector = Detector(
-                encoder=encoder, calibrator=calibrator, config=PlateauConfig()
-            )
-            breaker = Breaker(
-                encoder=encoder, classify=detector.classify, calibrator=calibrator
-            )
-        self.breaker = breaker
-
-    @property
-    def state(self) -> str:
-        return self.breaker.state.value
-
-    def before_tool(self, action: str):
-        """Ask permission. Returns None when the breaker has no opinion yet.
-
-        Only consulted while OPEN — that is what makes a tripped breaker free.
-        """
-        if self.breaker.state.value != "OPEN":
-            return None
-        return self.breaker.observe(action, "")
-
-    def after_tool(self, action: str, observation: str):
-        """Score the completed turn. This is the call that embeds."""
-        return self.breaker.observe(action, observation)
+# PlateauGuard used to be defined here. It now ships in the package, because it
+# is the integration surface rather than example scaffolding:
+#
+#     from plateau_breaker import PlateauGuard
+#
+# enforce=True because this example demonstrates the breaker *vetoing* a tool
+# call. The shipped default is advisory — Plateau false-trips 0.54 of healthy
+# runs on real traces, so blocking is something you opt into after tuning.
+from plateau_breaker import PlateauGuard  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -245,7 +212,7 @@ def main() -> int:
     parser.add_argument("--max-turns", type=int, default=16)
     args = parser.parse_args()
 
-    guard = PlateauGuard()
+    guard = PlateauGuard(enforce=True)
     propose = ollama_propose_factory() if args.ollama else scripted_propose
     app = build_graph(propose, guard, max_turns=args.max_turns)
 

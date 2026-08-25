@@ -22,9 +22,9 @@ sys.path.insert(0, str(ROOT))
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-from plateau.calibrator import Calibrator  # noqa: E402
-from plateau.detector import Detector, PlateauConfig  # noqa: E402
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.calibrator import Calibrator  # noqa: E402
+from plateau_breaker.detector import Detector, PlateauConfig  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 from scripts.detector_fixtures import FIXTURES, PREAMBLE  # noqa: E402
 
 from eval.baselines import BaselineTurn  # noqa: E402

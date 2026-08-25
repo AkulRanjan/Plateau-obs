@@ -26,7 +26,6 @@ sys.path.insert(0, str(ROOT))
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-from eval.baselines import BaselineTurn  # noqa: E402
 from eval.baselines.exact_args import detect as exact_args_detect  # noqa: E402
 from eval.baselines.exact_match import detect as exact_match_detect  # noqa: E402
 from eval.baselines.lexical import detect as lexical_detect  # noqa: E402
@@ -35,22 +34,16 @@ from eval.baselines.step_cap import (  # noqa: E402
     RECURSION_LIMIT_SOURCE,
     detect as step_cap_detect,
 )
+from eval.harness import (  # noqa: E402
+    as_baseline_turns,
+    perfect_detectors,
+    score,
+)
 from eval.traces import IDEMPOTENT_TOOLS, TRACES  # noqa: E402
-from plateau.calibrator import Calibrator  # noqa: E402
-from plateau.detector import Detector, PlateauConfig  # noqa: E402
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.calibrator import Calibrator  # noqa: E402
+from plateau_breaker.detector import Detector, PlateauConfig  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
-
-def as_baseline_turns(trace):
-    return [
-        BaselineTurn(
-            action_name=action.split("(")[0],
-            action_input={"raw": action},
-            observation=observation,
-            is_error=observation.lower().startswith("error"),
-        )
-        for action, observation in trace
-    ]
 
 
 def plateau_run(encoder, trace, config: PlateauConfig, idempotent=()) -> int | None:
@@ -117,19 +110,14 @@ def main() -> int:
             cells += f"{(str(trip) if trip is not None else '---') + ' ' + mark:>22}"
         print(f"{label:<22}{cells}")
 
-        positives = [n for n in names if TRACES[n][1]]
-        negatives = [n for n in names if not TRACES[n][1]]
-        detected = [n for n in positives if row[n] is not None]
-        false_trips = [n for n in negatives if row[n] is not None]
+        # Scoring is eval/harness.score, shared with trail_comparison and the
+        # live benchmark. It used to be a second hand-written copy here, which
+        # rounded differently -- hence 0.6666666666666666 in metrics.json where
+        # TRAIL stored 0.6667, and hence check_readme having to accept six
+        # roundings of every figure.
         results[label] = {
             "detection_turn_index": row,
-            "recall": len(detected) / len(positives),
-            "false_trip_rate": len(false_trips) / len(negatives),
-            "missed": [n for n in positives if row[n] is None],
-            "false_trips": false_trips,
-            "mean_turns_to_detection": (
-                round(sum(row[n] for n in detected) / len(detected), 2) if detected else None
-            ),
+            **score(row, {n: TRACES[n][1] for n in names}),
         }
 
     print()
@@ -141,10 +129,7 @@ def main() -> int:
         print(f"{label:<22}{r['recall']:>8.2f}{r['false_trip_rate']:>12.2f}{ttd:>10}")
 
     print()
-    perfect = [
-        label for label, r in results.items()
-        if r["recall"] == 1.0 and r["false_trip_rate"] == 0.0
-    ]
+    perfect = perfect_detectors({label: {"all": r} for label, r in results.items()})
     print(f"recall 1.00 with zero false trips: {perfect or 'NONE'}")
 
     path = ROOT / "metrics.json"

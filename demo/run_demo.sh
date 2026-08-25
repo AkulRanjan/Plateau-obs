@@ -75,7 +75,7 @@ else
 fi
 
 # The guarded pane needs the encoder locally; the unguarded pane deliberately
-# does not import plateau at all.
+# does not import plateau_breaker at all.
 if [[ "$MODE" == "plateau" ]]; then
   # Output suppressed: this is a yes/no check, and its weight-loading bar and
   # transformers warnings would otherwise be the first thing on the recording.
@@ -83,7 +83,7 @@ if [[ "$MODE" == "plateau" ]]; then
   "$PYTHON" - >/dev/null 2>&1 <<'PY' || die "the encoder will not load — the guarded pane cannot run. See demo/RUNBOOK.md."
 import os, sys
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
-from plateau.encoder import MiniLMEncoder
+from plateau_breaker.encoder import MiniLMEncoder
 MiniLMEncoder().load()
 PY
   say "encoder     loaded"

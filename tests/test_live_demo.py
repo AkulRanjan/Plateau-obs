@@ -172,15 +172,15 @@ def test_survey_warms_the_calibrator(_):
     Needs the real encoder; skipped when the weights are absent.
     """
     pytest.importorskip("sentence_transformers")
-    from plateau.calibrator import MIN_SAMPLES, Calibrator
-    from plateau.encoder import MiniLMEncoder
+    from plateau_breaker.calibrator import MIN_SAMPLES, Calibrator
+    from plateau_breaker.encoder import MiniLMEncoder
 
     try:
         encoder = MiniLMEncoder().load()
     except Exception:  # noqa: BLE001 - weights not downloaded on this machine
         pytest.skip("encoder weights unavailable")
 
-    from plateau.detector import Detector, PlateauConfig
+    from plateau_breaker.detector import Detector, PlateauConfig
 
     calibrator = Calibrator()
     detector = Detector(encoder=encoder, calibrator=calibrator, config=PlateauConfig())
@@ -534,7 +534,7 @@ def test_turns_carry_the_calibration_snapshot():
     except Exception:  # noqa: BLE001
         pytest.skip("encoder weights unavailable")
 
-    from plateau.calibrator import MIN_SAMPLES, NOVELTY_FLOOR
+    from plateau_breaker.calibrator import MIN_SAMPLES, NOVELTY_FLOOR
 
     judged = [t for t in result.turns if t.calibrated_n is not None]
     assert judged, "no turn carried a calibration snapshot"
@@ -610,5 +610,5 @@ def test_unguarded_runner_never_imports_plateau():
     body = RUN_UNGUARDED.read_text(encoding="utf-8")
     code = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
     assert "--mode unguarded" in code
-    assert "plateau.encoder" not in code and "sentence_transformers" not in code
+    assert "plateau_breaker.encoder" not in code and "sentence_transformers" not in code
     assert "torch" not in code

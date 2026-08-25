@@ -7,9 +7,9 @@ so the thrash path was never executed. Each variant is now exercised directly.
 
 from __future__ import annotations
 
-from plateau.calibrator import NOVELTY_FLOOR
-from plateau.detector import Quadrant, Reading
-from plateau.escape import EscapeTracker
+from plateau_breaker.calibrator import NOVELTY_FLOOR
+from plateau_breaker.detector import Quadrant, Reading
+from plateau_breaker.escape import EscapeTracker
 
 
 def reading(quadrant: Quadrant, novelty: float, sim: float = 0.9, turn: int = 12) -> Reading:

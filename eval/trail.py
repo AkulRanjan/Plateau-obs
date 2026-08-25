@@ -83,7 +83,7 @@ SPAN_MODES: dict[str, tuple[str, ...]] = {
 #
 # The annotations are hand-written, and the strings do NOT match the published
 # taxonomy exactly: the pinned revision contains **31 distinct category strings**
-# for roughly 17 taxonomy leaves. Variants include casing ("Goal deviation"),
+# for 19 taxonomy leaves. Variants include casing ("Goal deviation"),
 # pluralisation ("Task Orchestration" / "Task Orchestration Errors"), singular
 # forms ("Context Handling Failure"), a leading space, and one outright typo
 # ("Instruction non complience").

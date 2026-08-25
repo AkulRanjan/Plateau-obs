@@ -44,7 +44,7 @@ demo/live_world.py
 Already set up. Verify:
 
 ```bash
-python -c "from plateau.encoder import MiniLMEncoder; MiniLMEncoder().load(); print('encoder ok')"
+python -c "from plateau_breaker.encoder import MiniLMEncoder; MiniLMEncoder().load(); print('encoder ok')"
 ```
 
 ---

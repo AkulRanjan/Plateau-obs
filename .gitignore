@@ -54,3 +54,10 @@ web/.visual/
 demo/run-*.jsonl
 
 demo/collector.url
+
+# Live benchmark traces. Cheap to regenerate, large, and captured from a
+# hosted model rather than authored here.
+data/bench/
+
+# API keys are read from the environment only, never from a tracked file.
+.env
