@@ -189,8 +189,11 @@ Averaging these would hide that they are different problems.
    so including those would report trace length as recall — the mistake the
    two-turn fixtures made. At `MIN_TURNS = 8`, **75 of 148 traces are excluded**
    in `tool+llm` mode. In `tool`-spans-only mode just **14 of 148** survive, with
-   a single negative — a false-trip rate over n=1 is not a measurement, and that
-   mode should not be quoted.
+   a single negative under `primary` — a false-trip rate over n=1 is not a
+   measurement, and no `tool`-mode false-trip rate is quoted anywhere here.
+   Its *recall* is used once, in caveat 6, where the question is how much
+   recall a detector loses when the same traces are re-scored without LLM
+   spans — a within-corpus comparison that needs no negatives at all.
 2. **13 negatives is a small denominator.** One trace moves the false-trip rate
    by 8 points.
 3. **Two normalisation decisions are ours, not TRAIL's.** Which spans become
@@ -222,9 +225,50 @@ Averaging these would hide that they are different problems.
    0.2308, better than Plateau on both. **That comparison is not measuring what
    it appears to.** A detector keyed on exact action strings is substantially
    detecting the harness loop; a detector keyed on semantic novelty is not, and
-   is penalised for it. The honest reading is that `tool+llm` mode cannot
-   fairly rank these two families of detector against each other, and `tool`
-   mode — which would — has 14 usable traces and one negative.
+   is penalised for it.
+
+   **This is now measured rather than argued** — `metrics.json →
+   trail_matched_spans`, `scripts/trail_matched_spans.py`. Reading the
+   `tool`-mode column of the table above would not settle it, because two
+   things change at once: the trace set (73 → 14) and the split mix (all 14
+   surviving traces are GAIA; no SWE-Bench trace has eight tool spans). So the
+   corpus is instead **fixed to the 14 traces usable in both modes** and scored
+   twice, once per span mode. Trace set, split mix and labels are then
+   identical by construction, and the only variable is whether the scaffold's
+   LLM spans are in the turn stream.
+
+   Dropping them also makes every trace shorter — 497 turns to 218 — which
+   costs recall on its own. `step_cap_25` measures how much: it compares no
+   content whatsoever, only counting steps, so its drop is a pure length
+   effect and is the control the others are read against.
+
+   | detector | recall `tool+llm` | recall `tool` | change | vs length control |
+   |---|---|---|---|---|
+   | plateau | 0.92 | 0.54 | −0.38 | **+0.00** |
+   | exact-args | 0.92 | 0.15 | −0.77 | **−0.38** |
+   | plateau_novelty_only | 0.69 | 0.15 | −0.54 | −0.15 |
+   | step-cap 25 *(length control)* | 0.54 | 0.15 | −0.38 | — |
+
+   14 traces, all GAIA, `primary` mapping. **Plateau's entire recall loss is
+   explained by the traces getting shorter; exact-args loses a further 0.38 on
+   top of that.** That excess is −0.38 under all three mappings, so it does not
+   rest on the category judgement call. The mechanism is visible in the same
+   run: of the 113 verbatim action repeats in `tool+llm`, **90 are LLM spans**
+   and 23 are tool spans — and those 23 tool-span repeats are, necessarily,
+   unchanged in `tool` mode. Removing the scaffold's prompt templates removes
+   four fifths of what `exact_args` was matching on.
+
+   So caveat 6 holds. Three things it does **not** license us to claim:
+
+   - **This is a GAIA result.** SWE-Bench cannot enter the matched corpus at
+     all, and SWE-Bench is where `exact_args` was strongest (0.82 recall).
+   - **It says nothing about false trips.** One negative under `primary`.
+     Under `strict`, which has six, Plateau false-trips 0.50 of them in `tool`
+     mode and `exact_args` 0.00 — `exact_args` remains the more conservative
+     detector, at half the recall.
+   - **The 0.92s are not a recall claim.** The matched traces are the longest
+     in the corpus, which flatters every detector. The protected quantity is
+     the difference between the columns, not the level of either.
 
 ## Live agent benchmark
 
@@ -458,7 +502,7 @@ than a hard stop.
    Recall 0.63, false-trip 0.54 on TRAIL under the `primary` mapping — against
    0.00 false trips on our own traces. No detector reaches recall 1.00 with zero
    false trips on real data. This is the single biggest open problem and it is
-   not close. See the TRAIL section for the five things wrong with the benchmark
+   not close. See the TRAIL section for the six things wrong with the benchmark
    itself, which are also real.
 
 7. **The synthetic traces flattered us and we could not have known that from
@@ -509,7 +553,7 @@ pip install -e '.[dev,demo,repro]'
 python scripts/pin_encoder.py             # one-time weight fetch (the only networked script)
 python scripts/check_env.py --probe
 
-python -m pytest                          # 198 passed, 2 skipped
+python -m pytest                          # 309 passed, 2 skipped
 python scripts/detector_fixtures.py       # the four §6 fixtures
 python eval/sweep.py                      # 576 configs over the fixtures
 python scripts/long_trace_sweep.py        # 576 configs over 16-61 turn traces
@@ -519,6 +563,8 @@ python scripts/check_readme.py            # every figure above traces to a measu
 hf auth login                             # TRAIL is gated; approval is instant
 python scripts/fetch_trail.py
 python scripts/trail_comparison.py        # the primary accuracy claim
+python scripts/trail_span_composition.py  # what the exact-match family matches
+python scripts/trail_matched_spans.py     # same traces, both span modes: caveat 6
 ```
 
 The live benchmark needs an API key, read from the environment and never from a
