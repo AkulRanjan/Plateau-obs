@@ -3,8 +3,8 @@
 Two changes made when Plateau was packaged as a product:
 
 * ``enforce`` defaults to False. On 148 real TRAIL traces Plateau measures
-  recall 0.63 at false-trip 0.54, so a blocking default would halt more than
-  half of healthy runs. The state machine is unchanged; only the answer handed
+  recall 0.67 at false-trip 0.38, so a blocking default would halt more than
+  a third of healthy runs. The state machine is unchanged; only the answer handed
   back to the caller is.
 * ``idempotent`` now reaches ``classify`` through ``Breaker.observe``. It was
   previously reachable only via ``Detector.evaluate``/``run`` -- the offline

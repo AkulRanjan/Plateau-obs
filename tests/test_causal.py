@@ -1,7 +1,8 @@
 """Action -> outcome causality: `config.causal_repeat`.
 
 `exact_args` -- fifty lines, no embeddings, no calibrator -- measures false-trip
-0.2308 on TRAIL against Plateau's 0.5385 at comparable recall. It wins on one
+0.2308 on TRAIL against Plateau's 0.5385 at comparable recall (previous stall
+rule; 0.3846 under the windowed one). It wins on one
 fact Plateau discards: an action that produces an identical result is
 *unambiguous*, where cosine >= ceiling is a soft guess.
 

@@ -23,8 +23,9 @@ most easily gamed — a detector that fires on every turn has recall 1.00.
 
 **False-trip rate is the headline, not recall.** A missed stall costs tokens. A
 false trip halts work that was fine, and it is the failure a user notices and
-uninstalls over. On TRAIL Plateau measures 0.63 recall at 0.54 false-trip — the
-second number is why `enforce` defaults to False.
+uninstalls over. On TRAIL Plateau measures 0.67 recall at 0.38 false-trip — the
+second number is why `enforce` defaults to False. (Before the stall rule became
+windowed it was 0.63 at 0.54.)
 
 **Precision was missing entirely** and is the number a deployer feels: of the
 interruptions you got, how many deserved to happen. Recall and false-trip cannot
@@ -32,8 +33,8 @@ be combined into it without knowing the class balance, and the class balance
 differs per corpus.
 
 **Never quote precision without the class balance next to it.** On TRAIL,
-Plateau measures precision 0.84 — 84% of its trips were justified. That reads
-very differently from "false-trips more than half of all healthy runs", and both
+Plateau measures precision 0.89 — 89% of its trips were justified. That reads
+very differently from "false-trips more than a third of all healthy runs", and both
 are true of the same run. The reason is base rate: TRAIL is 60 positives to 13
 negatives, **82% positive**, because it is a corpus of annotated *failures*. No
 deployment looks like that. In a real agent fleet where most runs are healthy,
@@ -42,7 +43,7 @@ because the negatives it false-trips on would vastly outnumber the positives it
 catches.
 
 So precision is a real KPI and a good one, and quoting it bare would be the most
-flattering number in this repo. Report it as `precision 0.84 (n_pos=60,
+flattering number in this repo. Report it as `precision 0.89 (n_pos=60,
 n_neg=13)` or not at all.
 
 **Arming rate exists because its absence hid a deadlock.** §5 only learns from
@@ -119,12 +120,16 @@ cooldown — while users run `Breaker` via `PlateauGuard`. Before the CALIBRATIN
 deadlock was fixed those two disagreed badly: on the live corpus `Detector.run`
 caught 4 of 10 positives and `Breaker` caught **0**.
 
-They now agree exactly — TRAIL 0.6333/0.5385, live benchmark 0.40/0.00 on every
-individual trace, and all five hand-written long traces — so the published
-figures describe both. Keep it that way: score with `eval.harness.breaker_run`
+They now agree exactly — TRAIL 0.6667/0.3846, live benchmark 0.40/0.00 on every
+individual trace, and all five hand-written long traces
+(`metrics.json → stall_rule_comparison.shipped_path_agreement`) — so the
+published figures describe both. Keep it that way: score with `eval.harness.breaker_run`
 and report both whenever they differ by anything at all.
 
 And re-measure after changing a fix. An intermediate measurement of a narrower
 version of that fix read 0.4615 false-trip and was briefly reported as
-validating the final code; the final code measures 0.5385. Carrying a number
-forward across a change is how a wrong figure gets published.
+validating the final code; the final code measured 0.5385. Carrying a number
+forward across a change is how a wrong figure gets published. The windowed
+stall rule was handled that way: every `metrics.json` entry was regenerated
+after the change, and the scripts that study the old rule are pinned to it
+rather than silently re-measuring the new one.

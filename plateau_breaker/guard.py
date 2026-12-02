@@ -44,6 +44,11 @@ class PlateauGuard:
             see :class:`~plateau_breaker.breaker.Breaker` for why.
         on_trip: called with the Decision each time the breaker opens.
         idempotent_tools: tool names whose repetition is not evidence of a loop.
+        config: detector configuration, used only when ``breaker`` is omitted.
+            For example ``PlateauConfig(trip_after_loop=4)`` is the stricter
+            operating point: on TRAIL it trades recall 0.67 -> 0.60 for
+            false-trip 0.38 -> 0.31, with the live and long-trace corpora
+            unchanged.
 
     The default wiring shares one encoder between the detector and the breaker,
     passes one calibrator to both, and injects ``detector.classify`` as a *bound
@@ -59,7 +64,10 @@ class PlateauGuard:
         enforce: bool = False,
         on_trip: Callable[[Decision], None] | None = None,
         idempotent_tools: Collection[str] = (),
+        config: Any | None = None,
     ) -> None:
+        if breaker is not None and config is not None:
+            raise ValueError("pass config or a pre-built breaker, not both")
         if breaker is None:
             from plateau_breaker.breaker import Breaker
             from plateau_breaker.calibrator import Calibrator
@@ -67,10 +75,9 @@ class PlateauGuard:
             from plateau_breaker.encoder import MiniLMEncoder
 
             encoder = MiniLMEncoder().load()
-            calibrator = Calibrator()
-            detector = Detector(
-                encoder=encoder, calibrator=calibrator, config=PlateauConfig()
-            )
+            config = config if config is not None else PlateauConfig()
+            calibrator = Calibrator(novelty_floor=config.novelty_floor)
+            detector = Detector(encoder=encoder, calibrator=calibrator, config=config)
             breaker = Breaker(
                 encoder=encoder,
                 classify=detector.classify,

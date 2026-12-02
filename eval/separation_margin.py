@@ -60,15 +60,15 @@ sys.path.insert(0, str(ROOT))
 os.environ["HF_HUB_OFFLINE"] = "1"
 
 from eval.traces import IDEMPOTENT_TOOLS, PREAMBLE_LENGTH, TRACES  # noqa: E402
-from plateau.calibrator import NOVELTY_FLOOR, Calibrator  # noqa: E402
-from plateau.detector import (  # noqa: E402
+from plateau_breaker.calibrator import NOVELTY_FLOOR, Calibrator  # noqa: E402
+from plateau_breaker.detector import (  # noqa: E402
     TRIP_AFTER_LOOP,
     TRIP_AFTER_STALL,
     WINDOW_SIZE,
     Detector,
     PlateauConfig,
 )
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
 #: The trace held up by its declaration rather than by any measured margin.
 POLLER = "healthy_poller"
@@ -87,6 +87,8 @@ def profile(encoder, name, trace, floor):
         encoder=encoder,
         calibrator=Calibrator(novelty_floor=floor),
         config=PlateauConfig(
+            # Measures the consecutive-run margin, so it runs the rule that has one.
+            stall_rule="consecutive",
             novelty_floor=floor,
             trip_after_loop=TRIP_AFTER_LOOP,
             trip_after_stall=TRIP_AFTER_STALL,

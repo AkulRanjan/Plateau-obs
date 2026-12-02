@@ -79,7 +79,11 @@ def main() -> int:
     per_config = {}
     for f, k, tl, ts, w in grid:
         config = PlateauConfig(
-            novelty_floor=f, trip_after_loop=tl, trip_after_stall=ts, window_size=w
+            # Pinned to the original rule: this sweeps trip_after_stall, which is
+            # the consecutive rule's parameter and is inert under the default
+            # windowed rule. Kept so the published sweep still means what it says.
+            stall_rule="consecutive",
+            novelty_floor=f, trip_after_loop=tl, trip_after_stall=ts, window_size=w,
         )
         trips = run_one(encoder, config, k)
         detected = [n for n in positives if trips[n] is not None]

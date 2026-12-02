@@ -58,15 +58,15 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 
 from eval.sweep import MemoEncoder  # noqa: E402
 from eval.traces import IDEMPOTENT_TOOLS, TRACES  # noqa: E402
-from plateau.calibrator import NOVELTY_FLOOR, Calibrator  # noqa: E402
-from plateau.detector import (  # noqa: E402
+from plateau_breaker.calibrator import NOVELTY_FLOOR, Calibrator  # noqa: E402
+from plateau_breaker.detector import (  # noqa: E402
     TRIP_AFTER_LOOP,
     TRIP_AFTER_STALL,
     WINDOW_SIZE,
     Detector,
     PlateauConfig,
 )
-from plateau.encoder import MiniLMEncoder  # noqa: E402
+from plateau_breaker.encoder import MiniLMEncoder  # noqa: E402
 
 #: The trace whose idempotent declaration is the thing under observation.
 POLLER = "healthy_poller"
@@ -102,6 +102,10 @@ FINE_WINDOW_SIZES = WINDOW_SIZES
 def run_one(encoder, floor, k_sigma, tl, ts, window, *, honour_idempotent=True):
     """Trip turn per trace for one configuration, or None where it never trips."""
     config = PlateauConfig(
+        # Pinned to the original rule: this sweeps trip_after_stall, which is
+        # the consecutive rule's parameter and is inert under the default
+        # windowed rule. Kept so the published sweep still means what it says.
+        stall_rule="consecutive",
         novelty_floor=floor,
         trip_after_loop=tl,
         trip_after_stall=ts,

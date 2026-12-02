@@ -105,6 +105,6 @@ encoder_model_id = "sentence-transformers/all-MiniLM-L6-v2"
 # Pinned encoder revision. Written by scripts/pin_encoder.py from the actual
 # downloaded snapshot on this machine; never hand-edited, never guessed.
 # Mirrored as plateau_breaker.encoder.PINNED_REVISION, which is what ships in
-# the wheel; tests/test_encoder_pin.py fails if the two disagree.
+# the wheel; tests/test_packaging.py fails if the two disagree.
 encoder_revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 encoder_dim = 384

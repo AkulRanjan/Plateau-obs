@@ -71,14 +71,24 @@ poller from a stuck loop on its own.
 ### Should you enforce?
 
 `enforce` defaults to `False`, and the reason is the table further down: on 148
-real annotated agent traces Plateau measures **recall 0.63 at a false-trip rate
-of 0.54**. A blocking default would halt more than half of healthy runs.
+real annotated agent traces Plateau measures **recall 0.67 at a false-trip rate
+of 0.38**. A blocking default would halt more than a third of healthy runs. (It
+was 0.63 at 0.54 before the stall rule changed — see "The stall rule".)
 
 So the shipped default observes and reports; `decision.would_block` carries the
 verdict, and `on_trip=` gives you a callback. Turn on `enforce=True` once you
 have measured Plateau against traces of *your* agent — and note the per-split
-numbers differ sharply (false-trip 0.67 on GAIA, 0.25 on SWE-Bench), so pick the
+numbers differ sharply (false-trip 0.44 on GAIA, 0.25 on SWE-Bench), so pick the
 one that resembles your workload rather than the average.
+
+For fewer false trips at some cost in recall, there is a stricter operating
+point — on TRAIL it reads recall 0.60 at false-trip 0.31, and changes nothing
+on the live or long-trace corpora:
+
+```python
+from plateau_breaker import PlateauConfig
+guard = PlateauGuard(config=PlateauConfig(trip_after_loop=4))
+```
 
 ```python
 guard = PlateauGuard(enforce=True, on_trip=lambda d: alert(d.reason))
@@ -113,7 +123,9 @@ detector could not see a loop longer than its own memory, and no threshold could
 have fixed that.
 
 `metrics.json → long_trace_sweep` sweeps all five parameters over the 16–61 turn
-classes. Of 576 configurations, **432 are usable** (75.0%) — catch every stall,
+classes, under the consecutive stall rule whose `trip_after_stall` it varies
+(the sweeps are pinned to that rule; the default is now windowed — see "The
+stall rule"). Of 576 configurations, **432 are usable** (75.0%) — catch every stall,
 false-trip on nothing. And the usable window per axis is:
 
 | axis | values swept | values usable |
@@ -150,19 +162,25 @@ do not survive contact with it.**
 
 | detector | recall | false-trip | mean TTD |
 |---|---|---|---|
-| plateau | **0.63** | **0.54** | 12.4 |
+| plateau | **0.67** | **0.38** | 13.1 |
 | exact-args debounce | 0.58 | 0.23 | 12.7 |
-| plateau_novelty_only *(ablation)* | 0.45 | 0.38 | 14.1 |
+| plateau_novelty_only *(ablation)* | 0.57 | 0.31 | 14.9 |
 | step-cap (LangGraph 25) | 0.12 | 0.00 | 27.0 |
 | lexical (`agent-loop-detector`) | 0.07 | 0.00 | 22.8 |
 | exact-match (OpenHands) | 0.00 | 0.00 | — |
-| plateau_action_only *(ablation)* | 1.00 | 1.00 | 5.0 |
+| plateau_action_only *(ablation)* | 0.93 | 0.69 | 8.8 |
 
 `tool+llm` spans, `primary` mapping, 60 positives / 13 negatives.
 
+**Read it next to a turn counter, not on its own.** Failing TRAIL traces are
+longer than healthy ones, and a step cap that reads no content at all sits
+*above* every detector here — at 14 turns it scores recall 0.73 at false-trip
+0.31. See "Length control" below before drawing any conclusion from this table.
+
 **`perfect_detectors` is empty in all six mode × mapping combinations.** On our
 own traces Plateau reached recall 1.00 with zero false trips. On real ones
-nothing does, and Plateau false-trips **more than half** the healthy traces.
+nothing does, and Plateau false-trips **more than a third** of the healthy
+traces.
 The honest summary is that our synthetic evaluation was optimistic about us, and
 we only know that because we went and got real traces.
 
@@ -176,16 +194,119 @@ By split (`primary`, `tool+llm`):
 
 | detector | GAIA recall / false-trip | SWE-Bench recall / false-trip |
 |---|---|---|
-| plateau | 0.61 / 0.67 | 0.68 / 0.25 |
+| plateau | 0.66 / 0.44 | 0.68 / 0.25 |
 | exact-args | 0.45 / 0.11 | 0.82 / 0.50 |
 | lexical | 0.11 / 0.00 | 0.00 / 0.00 |
 
 Averaging these would hide that they are different problems.
 
+### The stall rule
+
+`metrics.json → stall_rule_comparison`, `scripts/stall_rule_comparison.py`.
+
+The low-confidence stall path used to trip after **6 stagnant readings in a
+row**. It now trips after **10 stagnant readings among the last 16**. The
+consecutive rule failed in both directions, and the per-turn readings show how:
+
+- **One novel turn erased all the evidence.** A stuck agent rarely repeats
+  itself cleanly — it re-reads the same dead ends and opens a new file every few
+  turns. Each new file reset the counter, so it never reached six. Three of the
+  four live `dead_end_identical` runs, where the tool returns a byte-identical
+  failure every time, were missed that way.
+- **Six similar turns tripped a healthy run.** A long healthy trace on TRAIL
+  produces runs of similar-looking completions by being long, and six in a row
+  was enough.
+
+| stall rule | TRAIL `primary` | TRAIL `strict` | TRAIL localized | live bench | long traces |
+|---|---|---|---|---|---|
+| 6 in a row *(previous)* | 0.63 / 0.54 | 0.58 / 0.66 | 0.35 / 0.33 | 0.40 / 0.00 | 1.00 / 0.00 |
+| 8 of 16 | 0.77 / 0.46 | 0.79 / 0.63 | 0.43 / 0.36 | 0.40 / 0.00 | 1.00 / 0.00 |
+| 9 of 16 | 0.68 / 0.38 | 0.68 / 0.57 | 0.40 / 0.31 | 0.40 / 0.00 | 1.00 / 0.00 |
+| **10 of 16** *(default)* | **0.67 / 0.38** | **0.66 / 0.57** | **0.40 / 0.29** | 0.40 / 0.00 | 1.00 / 0.00 |
+| 11 of 16 | 0.60 / 0.38 | 0.58 / 0.54 | 0.40 / 0.24 | 0.30 / 0.00 | 1.00 / 0.00 |
+| 10 of 16, `trip_after_loop=4` | 0.60 / 0.31 | 0.58 / 0.51 | 0.38 / 0.24 | 0.40 / 0.00 | 1.00 / 0.00 |
+| 10 in a row | 0.57 / 0.38 | 0.53 / 0.54 | 0.37 / 0.24 | 0.30 / 0.00 | 1.00 / 0.00 |
+
+Recall / false-trip throughout; "localized" is explained under "Length
+control"; long traces with the `idempotent` declaration. The default is better
+or equal to the rule it replaced in every column — this is a better trade, not a
+different point on the same one, which "10 in a row" is: raising the old
+threshold buys the same false-trip rate by giving up recall. The cost is
+latency: mean turns-to-detection on TRAIL rises from 12.4 to 13.1.
+
+Trace by trace on TRAIL (`primary`), the change is not a pure gain. It removes
+two of the previous seven false trips and adds none; on the positives it
+catches four the old rule missed and misses two the old rule caught.
+
+What keeps it from being a tuned point: 9 and 11 of 16 also beat the old rule,
+so this is a region; 16 is the detector's existing window rather than a fitted
+value; and no split gets worse — GAIA improves on both axes, SWE-Bench keeps
+every detection and every false trip and only fires later. Scored through the
+shipped `Breaker` as well as `Detector.run`, which agree on every trace of all
+three corpora. `PlateauConfig(stall_rule="consecutive")` restores the old rule
+exactly, and the sweeps that vary `trip_after_stall` still run it, so their
+published results mean what they meant.
+
+All five false trips that remain under `primary` come from the 3-turn loop
+path, not the stall path: three stagnant readings in a row whose actions also
+cleared the similarity ceiling. On TRAIL an LLM turn's action is the prompt it
+was given, which is often the harness's own template (caveat 6), so that
+ceiling is easy to clear there. `trip_after_loop=4` is the stricter operating
+point above.
+
+### Length control
+
+`metrics.json → trail_length_control`, `scripts/trail_length_control.py`.
+
+Failing TRAIL traces are longer than healthy ones, so a detector that fires on
+long traces scores well on whole-trace labels whatever it reads. The control is
+a step cap that reads **no content at all**, swept over N. On whole-trace
+labels it beats every detector in this repository:
+
+| `primary` | recall | false-trip |
+|---|---|---|
+| step cap, 12 turns | 0.85 | 0.46 |
+| step cap, 14 turns | 0.73 | 0.31 |
+| step cap, 16 turns | 0.57 | 0.23 |
+| plateau | 0.67 | 0.38 |
+| exact-args | 0.58 | 0.23 |
+
+Exact-args sits on the length curve; Plateau sits below it.
+
+TRAIL annotates *where* each error happened, so a fairer score is available
+(`eval/trail_onset.py`): map each error onto a turn, and count a trip **before**
+the first error as a false trip, since the agent was still healthy when the
+detector fired. That gives 13 healthy traces plus 59 healthy prefixes of failing
+ones, and it charges the step cap for firing early on long failing traces.
+
+| `primary`, localized | recall after onset | healthy false-trip |
+|---|---|---|
+| step cap, 14 turns | 0.52 | 0.24 |
+| step cap, 16 turns | 0.40 | 0.18 |
+| plateau | 0.40 | 0.29 |
+| plateau, previous stall rule | 0.35 | 0.33 |
+| exact-args | 0.35 | 0.24 |
+
+The step cap still wins. The last measurement explains why: **inside a failing
+trace, turns after the first error do not read more stagnant than turns before
+it.** Comparing each turn against the same amount of history (a fixed 4-turn
+lookback), the probability that a post-error turn reads lower on novelty is
+0.477 — chance is 0.50, and with a 2-turn lookback it is 0.433, *more* novel
+after the error. Action similarity reads 0.56. With the shipped growing window
+the action figure looks like 0.65, but that is the window filling up: later
+turns have more history to resemble.
+
+So TRAIL's annotated errors are not stagnation events, and TRAIL cannot tell us
+how to tune a stagnation detector. A parameter chosen to lower its false-trip
+rate further would be fitted to trace length. That is why the stall rule was
+judged on every corpus at once and kept only because it improved all of them —
+and why the false-trip rate above, 0.38, is not a number to push down on TRAIL
+alone.
+
 ### Everything wrong with this benchmark, listed
 
-1. **Most traces are too short to evaluate.** A detector needing
-   `trip_after_stall` consecutive stagnant turns cannot fire on a short trace,
+1. **Most traces are too short to evaluate.** A detector needing several
+   stagnant turns before it trips cannot fire on a short trace,
    so including those would report trace length as recall — the mistake the
    two-turn fixtures made. At `MIN_TURNS = 8`, **75 of 148 traces are excluded**
    in `tool+llm` mode. In `tool`-spans-only mode just **14 of 148** survive, with
@@ -244,15 +365,20 @@ Averaging these would hide that they are different problems.
 
    | detector | recall `tool+llm` | recall `tool` | change | vs length control |
    |---|---|---|---|---|
-   | plateau | 0.92 | 0.54 | −0.38 | **+0.00** |
+   | plateau | 1.00 | 0.54 | −0.46 | **−0.08** |
    | exact-args | 0.92 | 0.15 | −0.77 | **−0.38** |
-   | plateau_novelty_only | 0.69 | 0.15 | −0.54 | −0.15 |
+   | plateau_novelty_only | 1.00 | 0.23 | −0.77 | −0.38 |
    | step-cap 25 *(length control)* | 0.54 | 0.15 | −0.38 | — |
 
-   14 traces, all GAIA, `primary` mapping. **Plateau's entire recall loss is
-   explained by the traces getting shorter; exact-args loses a further 0.38 on
-   top of that.** That excess is −0.38 under all three mappings, so it does not
-   rest on the category judgement call. The mechanism is visible in the same
+   14 traces, all GAIA, `primary` mapping. **Almost all of Plateau's recall
+   loss is explained by the traces getting shorter — 0.08 beyond the length
+   control — while exact-args loses a further 0.38 on top of it.** Exact-args'
+   excess is −0.38 under all three mappings, so it does not rest on the
+   category judgement call; Plateau's is −0.08, −0.08 and −0.25, so under
+   `strict` the gap between them narrows to 0.13. (Under the previous stall
+   rule Plateau's excess was +0.00. That is consistent with the windowed rule
+   needing ten stagnant turns where the old one needed six, on `tool`-mode
+   traces averaging about 16 turns, but the mechanism was not isolated.) The mechanism is visible in the same
    run: of the 113 verbatim action repeats in `tool+llm`, **90 are LLM spans**
    and 23 are tool spans — and those 23 tool-span repeats are, necessarily,
    unchanged in `tool` mode. Removing the scaffold's prompt templates removes
@@ -266,7 +392,7 @@ Averaging these would hide that they are different problems.
      Under `strict`, which has six, Plateau false-trips 0.50 of them in `tool`
      mode and `exact_args` 0.00 — `exact_args` remains the more conservative
      detector, at half the recall.
-   - **The 0.92s are not a recall claim.** The matched traces are the longest
+   - **The `tool+llm` recalls are not a recall claim.** The matched traces are the longest
      in the corpus, which flatters every detector. The protected quantity is
      the difference between the columns, not the level of either.
 
@@ -284,7 +410,7 @@ reported 1.00 recall with zero false trips and did not survive contact with
 TRAIL. **TRAIL above remains the primary accuracy claim.**
 
 What this corpus is *for* is the one thing TRAIL cannot give us: a false-trip
-denominator. TRAIL supplies 13 negatives, so its 0.54 false-trip rate is seven
+denominator. TRAIL supplies 13 negatives, so its 0.38 false-trip rate is five
 traces. Here negatives are half the design.
 
 Four classes, varying two things at once:
@@ -335,8 +461,8 @@ Five classes, 16–61 turns. `metrics.json → long_trace_comparison`.
 |---|---|---|---|
 | **plateau + `idempotent`** | **1.00** | **0.00** | 13.67 |
 | plateau (no declaration) | 1.00 | 0.50 | 13.67 |
-| plateau_novelty_only *(ablation)* | 1.00 | 0.50 | 15.67 |
-| plateau_action_only *(ablation)* | 1.00 | 1.00 | 5.00 |
+| plateau_novelty_only *(ablation)* | 0.67 | 0.50 | 21.50 |
+| plateau_action_only *(ablation)* | 1.00 | 1.00 | 9.00 |
 | lexical (`agent-loop-detector`) | 0.67 | 0.00 | 8.00 |
 | step-cap (LangGraph 25) | 0.67 | 1.00 | 27.00 |
 | exact-args debounce | 0.00 | 0.50 | — |
@@ -346,7 +472,7 @@ Five classes, 16–61 turns. `metrics.json → long_trace_comparison`.
 `plateau_idempotent` is the first detector in this project's history to reach
 recall 1.00 with zero false trips on these traces. **It does not survive real
 traces** — see TRAIL above, where nothing reaches recall 1.00 with zero false
-trips and Plateau's false-trip rate is 0.54. Treat this table as a
+trips and Plateau's false-trip rate is 0.38. Treat this table as a
 statement about traces we wrote, because that is what it is.
 
 ### Our worst numbers, stated plainly
@@ -359,13 +485,18 @@ can see at all. What it cannot see is the reworded stall — it misses
 `paraphrase_loop_varied_wording` completely, where consecutive observations
 share no vocabulary.
 
-**The similarity dial still buys nothing but latency.** `plateau_novelty_only`
-pins `action_sim` to 0 and matches full Plateau on recall (1.00), on false-trip
-rate (0.50), and on every trip except turns-to-detection — 15.67 against 13.67.
-Measured three times now, at two window sizes and two trace lengths, always the
-same answer. The pitch is a two-dial design; the evidence supports a one-dial
-detector with a similarity dial that saves about two turns. That gap is real and
-we have not closed it.
+**The similarity dial used to buy nothing but latency; under the windowed
+stall rule it buys recall.** `plateau_novelty_only` pins `action_sim` to 0, so
+only the stall path can fire. Under the previous rule it matched full Plateau on
+recall (1.00) and false-trip rate (0.50) on these traces, differing only in
+turns-to-detection, 15.67 against 13.67 — measured three times, always the same
+answer. The stall path now needs 10 stagnant readings of 16 rather than 6 in a
+row, so the 3-turn loop path, which only the similarity dial can open, carries
+more of the detection: the ablation misses `unreachable_target` outright
+(recall 0.67) and fires seven turns later on both paraphrase loops. On TRAIL the
+same ablation reads 0.57 / 0.31 against full Plateau's 0.67 / 0.38. Read that
+honestly: the second dial now earns its place on recall, partly because the
+stall rule was made slower, not because the dial got better.
 
 **The `idempotent` declaration is a burden, not a capability.** It is what moves
 false-trip from 0.50 to 0.00, and it is a promise the *tool author* makes, not
@@ -498,6 +629,12 @@ reads as stagnant. It survives because that happens once in 55 turns and trippin
 needs six *consecutive*. The safety of the design rests on a counter margin of
 five turns, not on a threshold with room in it, and those are different claims.
 
+These figures are measured under the consecutive rule, which
+`eval/separation_margin.py` runs because it is the rule with a run length to
+measure. Under the default windowed rule the batch would need ten stagnant
+readings within sixteen turns and has one in 55, so the counter margin is
+wider; the threshold margin, 0.00059, is unchanged.
+
 The poller has no margin at all: a run of 28 against a threshold of 6. It is held
 up entirely by its declaration, which is the same point made under
 `long_trace_comparison` expressed as a quantity.
@@ -556,12 +693,20 @@ than a hard stop.
    which, because that depends on how many distinct ways a real agent rewords
    itself before repeating. See the caveat under "The result that matters most."
 
-6. **On real traces, Plateau false-trips more than half of healthy runs.**
-   Recall 0.63, false-trip 0.54 on TRAIL under the `primary` mapping — against
-   0.00 false trips on our own traces. No detector reaches recall 1.00 with zero
-   false trips on real data. This is the single biggest open problem and it is
-   not close. See the TRAIL section for the six things wrong with the benchmark
-   itself, which are also real.
+6. **On real traces, Plateau false-trips more than a third of healthy runs,
+   and does no better than counting turns.** Recall 0.67, false-trip 0.38 on
+   TRAIL under the `primary` mapping — against 0.00 false trips on our own
+   traces — and a step cap that reads no content beats it, on whole-trace
+   labels and on onset-localized ones (see "Length control"). No detector
+   reaches recall 1.00 with zero false trips on real data. This is the single
+   biggest open problem and it is not close. See the TRAIL section for the six
+   things wrong with the benchmark itself, which are also real.
+
+   The investigation below dissected the **seven** false trips of the previous
+   stall rule (6 stagnant readings in a row; recall 0.63, false-trip 0.54). Its
+   scripts are pinned to that rule, so every figure in the rest of this caveat
+   describes it. It is what led to the windowed rule, which removes two of the
+   seven; the five that remain all fire on the loop path.
 
    **It is a detector limitation, not input contamination — investigated, not
    assumed** (`metrics.json → trail_scaffold_investigation`,
@@ -670,7 +815,9 @@ than a hard stop.
    because it will not defend one choice, and the headline stays quoted under
    `primary`. It does mean the honest statement of the open problem is *at
    minimum* three false trips out of 13 negatives, and 0.54 under the mapping
-   we publish — not that 0.54 is a rate with no judgement inside it.
+   we published then — not that 0.54 is a rate with no judgement inside it.
+   Under the windowed rule the same mapping reads 0.38, 0.25 under `broad` and
+   0.57 under `strict`.
 
 7. **The synthetic traces flattered us and we could not have known that from
    them.** Every hand-written trace can only confirm what its author already
@@ -706,8 +853,9 @@ let a red check train people to ignore it.
 | `NOVELTY_FLOOR` | 0.25 | `novelty_floor_probe` | only grid value inside the measured window; `floor_sweep` puts the usable range at 0.20–0.48 and confirms 0.25 |
 | `WINDOW_SIZE` | 16 | `long_trace_sweep` | usable set {12, 16, 24}; provisional pending TRAIL. `floor_sweep` shows the usable floor range narrows as this grows |
 | `K_SIGMA` | 1.0 | `long_trace_sweep` | every swept value usable |
-| `TRIP_AFTER_LOOP` | 3 | `long_trace_sweep` | every swept value usable |
-| `TRIP_AFTER_STALL` | 6 | `long_trace_sweep` | every swept value usable |
+| `TRIP_AFTER_LOOP` | 3 | `long_trace_sweep` | every swept value usable; 4 is the stricter operating point (`stall_rule_comparison`) |
+| `STALL_K` / `STALL_M` | 10 of 16 | `stall_rule_comparison` | the default stall rule; 9 and 11 of 16 also beat the consecutive rule it replaced. `STALL_M` is `WINDOW_SIZE`, not a fitted value |
+| `TRIP_AFTER_STALL` | 6 | `long_trace_sweep` | legacy `stall_rule="consecutive"` only; every swept value usable under that rule |
 
 ## Running it
 
@@ -720,7 +868,7 @@ pip install -e '.[dev,demo,repro]'
 python scripts/pin_encoder.py             # one-time weight fetch (the only networked script)
 python scripts/check_env.py --probe
 
-python -m pytest                          # 339 passed, 2 skipped
+python -m pytest                          # 359 passed, 2 skipped
 python scripts/detector_fixtures.py       # the four §6 fixtures
 python eval/sweep.py                      # 576 configs over the fixtures
 python scripts/long_trace_sweep.py        # 576 configs over 16-61 turn traces
@@ -738,6 +886,8 @@ python scripts/trail_matched_spans.py     # same traces, both span modes: caveat
 python scripts/trail_false_trip_autopsy.py       # what is in the window at a false trip
 python scripts/trail_scaffold_investigation.py   # scaffold or detector? five representations
 python scripts/trail_novelty_by_span_kind.py     # is the novelty floor reachable at all
+python scripts/trail_length_control.py    # every detector against a step cap that reads nothing
+python scripts/stall_rule_comparison.py   # consecutive vs windowed stall rule, every corpus
 ```
 
 The live benchmark needs an API key, read from the environment and never from a

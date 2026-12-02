@@ -139,7 +139,11 @@ def main() -> int:
     usable = {n: t for n, t in traces.items() if len(t.turns) >= MIN_TURNS}
 
     encoder = MiniLMEncoder().load()
-    config = PlateauConfig()
+    # Pinned to the original consecutive stall rule. This is the
+    # investigation that dissected that rule's seven false trips and
+    # led to replacing it; its numbers describe that rule, on purpose.
+    # The shipped default is measured in scripts/stall_rule_comparison.py.
+    config = PlateauConfig(stall_rule="consecutive")
 
     trips: dict[str, int | None] = {}
     for name, trace in usable.items():

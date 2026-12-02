@@ -246,7 +246,11 @@ def main() -> int:
     labels = {n: t.should_trip(DEFAULT_MAPPING) for n, (t, _) in usable.items()}
 
     encoder = MiniLMEncoder().load()
-    config = PlateauConfig()
+    # Pinned to the original consecutive stall rule. This is the
+    # investigation that dissected that rule's seven false trips and
+    # led to replacing it; its numbers describe that rule, on purpose.
+    # The shipped default is measured in scripts/stall_rule_comparison.py.
+    config = PlateauConfig(stall_rule="consecutive")
 
     print(f"span mode {MODE!r}, mapping {DEFAULT_MAPPING!r}, "
           f"window {config.window_size}, novelty_floor {config.novelty_floor}")
@@ -473,14 +477,14 @@ def main() -> int:
         detector = Detector(
             encoder=encoder,
             calibrator=Calibrator(novelty_floor=config.novelty_floor),
-            config=PlateauConfig(novelty_only=True),
+            config=PlateauConfig(novelty_only=True, stall_rule="consecutive"),
         )
         axis_trips[name] = detector.run([t.as_pair() for t in turns])
     axis_score = score(axis_trips, labels)
     axis_ftrips = {n for n in usable if not labels[n] and axis_trips[n] is not None}
     axis_detected = {n for n in usable if labels[n] and axis_trips[n] is not None}
     action_axis_bound = {
-        "config": "PlateauConfig(novelty_only=True)",
+        "config": "PlateauConfig(novelty_only=True, stall_rule='consecutive')",
         "what_it_removes": (
             "the entire action axis. action_sim is pinned below every ceiling "
             "so 'confident' is never true and the 3-turn LOOP path cannot "

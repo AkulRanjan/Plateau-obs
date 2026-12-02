@@ -38,7 +38,7 @@ ENCODER_DIM = 384
 
 #: The revision this build commits to. Mirrors ``[tool.plateau] encoder_revision``
 #: in pyproject.toml, which does not ship inside the wheel -- this constant does.
-#: ``tests/test_encoder_pin.py`` fails if the two ever disagree.
+#: ``tests/test_packaging.py`` fails if the two ever disagree.
 PINNED_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 
 
@@ -221,7 +221,11 @@ class MiniLMEncoder:
             ) from exc
         self._model.eval()
 
-        dim = self._model.get_sentence_embedding_dimension()
+        # Renamed in sentence-transformers 5.x; keep the old name for <5.
+        get_dim = getattr(self._model, "get_embedding_dimension", None) or (
+            self._model.get_sentence_embedding_dimension
+        )
+        dim = get_dim()
         if dim != ENCODER_DIM:
             raise RuntimeError(
                 f"encoder dimension {dim} != pinned {ENCODER_DIM}; "

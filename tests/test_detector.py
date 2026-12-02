@@ -298,13 +298,25 @@ def test_novelty_only_still_catches_identical_errors_but_slower(encoder):
     """Isolates what the similarity dial contributes: turns-to-detection."""
     turns = FIXTURES["3a_thrash_identical_errors"]["turns"]
 
-    full_trip = warmed(encoder).run(turns)
-    novelty_only_trip = warmed(encoder, PlateauConfig(novelty_only=True)).run(turns)
-
+    # Under the legacy consecutive rule the stall path needs 6 in a row, which
+    # this 7-turn fixture supplies, so the ablation still catches it -- later.
+    legacy = dict(stall_rule="consecutive")
+    full_trip = warmed(encoder, PlateauConfig(**legacy)).run(turns)
+    novelty_only_trip = warmed(
+        encoder, PlateauConfig(novelty_only=True, **legacy)
+    ).run(turns)
     assert full_trip is not None and novelty_only_trip is not None
     # Without the similarity dial the loop_hits shortcut is unavailable, so
     # detection can only ever be at or later than full Plateau's.
     assert novelty_only_trip >= full_trip
+
+    # Under the default window rule the stall path needs STALL_K stagnant
+    # readings, more than the fixture has, so the ablation does not fire at
+    # all. The claim that survives is the ordering: never earlier.
+    full_trip = warmed(encoder).run(turns)
+    novelty_only_trip = warmed(encoder, PlateauConfig(novelty_only=True)).run(turns)
+    assert full_trip is not None
+    assert novelty_only_trip is None or novelty_only_trip >= full_trip
 
 
 def test_ablations_are_mutually_exclusive():

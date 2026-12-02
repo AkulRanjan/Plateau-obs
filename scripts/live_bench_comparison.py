@@ -6,8 +6,8 @@ can be read side by side without translating between them.
 
 Two things this corpus has that TRAIL does not:
 
-* **A real false-trip denominator.** TRAIL supplies 13 negatives; a rate of 0.54
-  over 13 is seven traces. Here negatives are half the design.
+* **A real false-trip denominator.** TRAIL supplies 13 negatives; a rate of 0.38
+  over 13 is five traces. Here negatives are half the design.
 * **A `plateau_idempotent` row.** TRAIL declares no idempotent tools, so that
   column could never be filled there. `healthy_batch` declares one.
 

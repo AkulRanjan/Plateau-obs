@@ -67,10 +67,17 @@ two-machine demo run at the hackathon, and — the part that mattered — an
 evaluation against 148 expert-annotated real agent traces from TRAIL.
 
 That last one contradicted our own results. On traces we wrote, Plateau reached
-perfect recall with zero false trips. On real ones it measures **recall 0.63 at
+perfect recall with zero false trips. On real ones it measured **recall 0.63 at
 a false-trip rate of 0.54**, and no detector we tested — ours or the four
 production baselines — reaches perfect scores on real data. The synthetic
 evaluation had been optimistic about us.
+
+Taking the false trips apart led to a better stall rule — trip on 10 stagnant
+readings out of the last 16 instead of 6 in a row — which moves TRAIL to
+**recall 0.67 at false-trip 0.38** without costing anything on the other two
+corpora. It also showed the harder truth: on TRAIL a plain turn counter does
+as well as any detector, because the annotated failures there are not
+stagnation. Both are in the README.
 
 A separate sweep found that of five parameters, only one — the comparison window
 size — changes any outcome. The four the team had spent weeks tuning are inert
@@ -97,7 +104,7 @@ as the installable package `plateau-breaker`, Apache-2.0.
 | "Passing tests 121" | **198** | 121 was the count mid-hackathon. The suite grew to 165 by the end of the hackathon work and to 198 with the packaging tests. |
 | "installable package `plateau`" | **`plateau-breaker`** | `plateau` on PyPI is an unrelated project (Data Engineering Collective). `pip install plateau` installs someone else's library — the original claim could not be made true under that name. |
 | "Live demo — 2 machines, distributed" | "Real traces evaluated — 148" | The two-machine demo still happened and is still mentioned in the body. But the strongest evidence is now the TRAIL evaluation, and a stat tile is where a reader looks first. |
-| "so autonomous agent loops can be **stopped**" | "can be **caught**" | At false-trip 0.54 the shipped default does not stop anything; it reports. "Stopped" would describe `enforce=True`, which is opt-in. |
+| "so autonomous agent loops can be **stopped**" | "can be **caught**" | At false-trip 0.54 (0.38 now) the shipped default does not stop anything; it reports. "Stopped" would describe `enforce=True`, which is opt-in. |
 | Validation section claimed the suite and the demo | Adds the TRAIL result, including the 0.63 / 0.54 numbers and the parameter finding | The repo's own README leads with these. A portfolio that omits them says something different from the artifact it links to — and the contradiction is more interesting than the original claim. |
 | "121 validation suite" framing as the headline proof | Reframed around what the evaluation *found* | Reviewers who work on agents will ask about false-trip rate. Answering it first reads as rigour; being asked reads as an omission. |
 

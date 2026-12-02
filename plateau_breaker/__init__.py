@@ -15,10 +15,11 @@ Quickstart -- two hooks around a tool call::
         log.warning("plateau: %s", decision.reason)
 
 Accuracy, stated up front: on 148 real annotated agent traces (TRAIL) Plateau
-measures recall 0.63 at a false-trip rate of 0.54 -- it would stop more than
-half of healthy runs. That is why ``enforce`` defaults to False. Pass
-``PlateauGuard(enforce=True)`` only once you have tuned it on your own traces.
-See the README for the per-benchmark split, which differs sharply (GAIA 0.67
+measures recall 0.67 at a false-trip rate of 0.38 -- it would stop more than
+a third of healthy runs, and a plain turn counter does as well on that corpus.
+That is why ``enforce`` defaults to False. Pass ``PlateauGuard(enforce=True)``
+only once you have tuned it on your own traces.
+See the README for the per-benchmark split, which differs sharply (GAIA 0.44
 false-trip, SWE-Bench 0.25) and should never be averaged.
 """
 
@@ -45,6 +46,8 @@ from plateau_breaker.calibrator import (
 )
 from plateau_breaker.detector import (
     STAGNANT_QUADRANTS,
+    STALL_K,
+    STALL_M,
     TRIP_AFTER_LOOP,
     TRIP_AFTER_STALL,
     WINDOW_SIZE,
@@ -110,6 +113,8 @@ __all__ = [
     "TRIP_AFTER",
     "TRIP_AFTER_LOOP",
     "TRIP_AFTER_STALL",
+    "STALL_K",
+    "STALL_M",
     "COOLDOWN_TURNS",
     "BACKOFF",
     "MAX_COOLDOWN",

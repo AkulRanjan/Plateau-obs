@@ -195,6 +195,10 @@ def run_one(
     window_size: int,
 ) -> dict:
     config = PlateauConfig(
+        # Pinned to the original rule: this sweeps trip_after_stall, which is
+        # the consecutive rule's parameter and is inert under the default
+        # windowed rule. Kept so the published sweep still means what it says.
+        stall_rule="consecutive",
         novelty_floor=novelty_floor,
         trip_after_loop=trip_after_loop,
         trip_after_stall=trip_after_stall,

@@ -107,6 +107,15 @@ const longTraces = lt
 // console showing only the hand-written traces would be showing the evaluation
 // that agreed with us. contract.mjs refuses to pass if long_traces is present
 // and this is not.
+const TRAIL_FIELDS = [
+  "n_positive",
+  "n_negative",
+  "recall",
+  "false_trip_rate",
+  "n_detected",
+  "n_false_trips",
+  "mean_turns_to_detection",
+];
 const tc = doc.trail_comparison;
 const MODE = "tool+llm";
 const trail = tc
@@ -127,7 +136,13 @@ const trail = tc
             n_negative: m.n_negative,
             perfect_detectors: m.perfect_detectors,
             detectors: Object.fromEntries(
-              Object.entries(m.detectors).map(([name, v]) => [name, v.all])
+              Object.entries(m.detectors).map(([name, v]) => [
+                name,
+                // Rates and counts only. score() also returns per-trace name
+                // lists (missed, false_tripped), which the panel never renders
+                // and which would put ~40 kB of trace ids in the bundle.
+                Object.fromEntries(TRAIL_FIELDS.map((key) => [key, v.all[key]])),
+              ])
             ),
           },
         ])

@@ -21,13 +21,21 @@ The predicate::
     stagnant only           ->  loop_hits  = 0, stall_hits += 1
     neither                 ->  loop_hits  = 0, stall_hits  = 0
 
-    trip = loop_hits >= TRIP_AFTER_LOOP or stall_hits >= TRIP_AFTER_STALL
+    trip = loop_hits >= TRIP_AFTER_LOOP
+        or (stagnant readings among the last STALL_M) >= STALL_K
 
 An unambiguous loop -- the agent asking the same question and getting the same
 non-answer -- trips in 3 turns. A stall the detector is less sure about still
-trips, but takes 6. Nothing is missed on the novelty axis; low-confidence
-stagnation is merely slower to act on, which is the right bias when the cost of a
-false trip is interrupting a working agent.
+trips, but needs most of its window (10 of the last 16 readings) to have
+learned nothing. Low-confidence stagnation is slower to act on, which is the
+right bias when the cost of a false trip is interrupting a working agent.
+
+The stall path counts within a window rather than in a row. The consecutive
+rule (``stall_hits >= 6``) let one novel turn wipe all accumulated evidence, so
+an agent that wanders -- re-reading the same dead ends with an occasional new
+file in between -- never tripped, while a healthy agent producing six similar
+completions in a row did. ``PlateauConfig(stall_rule="consecutive")`` restores
+it exactly; see that field for the measurements behind the change.
 
 The four labels, kept because the demo and counter-demo both read them:
 
@@ -68,8 +76,16 @@ from plateau_breaker.encoder import max_cosine
 TRIP_AFTER_LOOP = 3
 
 #: Consecutive stagnant readings of any confidence before the breaker trips.
+#: Used only by the legacy ``stall_rule="consecutive"``.
 #: PROVISIONAL -- sweep owns it.
 TRIP_AFTER_STALL = 6
+
+#: The default stall rule: trip when at least STALL_K of the last STALL_M
+#: evidence-bearing readings were stagnant. STALL_M is the detector's window,
+#: so the rule reads "most of what the detector can see taught it nothing".
+#: See PlateauConfig.stall_rule for the measurements.
+STALL_K = 10
+STALL_M = 16
 
 #: Value `action_sim` is pinned to under the novelty_only ablation. Below
 #: HARD_LO, so `confident` can never be true.
@@ -137,6 +153,10 @@ class Reading:
     trip_path: str = ""
     #: This action had already produced this exact observation before.
     causal_repeat: bool = False
+    #: Stagnant readings among the last ``stall_m`` evidence-bearing turns --
+    #: the quantity the default stall rule trips on. ``stall_hits`` stays the
+    #: consecutive count, for the legacy rule and for display.
+    stall_recent: int = 0
 
 
 @dataclass
@@ -170,8 +190,8 @@ class PlateauConfig:
     #: the encoder says.
     #:
     #: The motivating evidence: `exact_args` -- fifty lines, no embeddings --
-    #: measures false-trip 0.2308 on TRAIL against Plateau's 0.5385, at
-    #: comparable recall. It wins on one fact Plateau discards: an action that
+    #: measured false-trip 0.2308 on TRAIL against Plateau's 0.5385 under the
+    #: previous stall rule (0.3846 under the current one), at comparable recall. It wins on one fact Plateau discards: an action that
     #: produces an identical result is unambiguous, where cosine >= ceiling is a
     #: soft guess. This links the two halves Plateau scores separately, which is
     #: what "the environment stopped responding differently" actually means.
@@ -179,11 +199,48 @@ class PlateauConfig:
     #: Default off so no published number moves until it has been measured on
     #: data it was not designed against.
     causal_repeat: bool = False
+    #: How the low-confidence stall path accumulates evidence.
+    #:
+    #: ``"window"`` (default): trip when ``stall_k`` of the last ``stall_m``
+    #: evidence-bearing readings were stagnant. ``"consecutive"``: the original
+    #: rule, ``trip_after_stall`` stagnant readings in a row.
+    #:
+    #: Changed because the consecutive rule measured as a worse trade-off on
+    #: every corpus in this repo, not merely a different point on the same one.
+    #: Against the consecutive default (6 in a row), 10 of 16:
+    #:
+    #:   TRAIL primary   recall 0.63 -> 0.67, false-trip 0.54 -> 0.38
+    #:   TRAIL strict    recall 0.58 -> 0.66, false-trip 0.66 -> 0.57
+    #:   live benchmark  0.40 / 0.00, unchanged
+    #:   long traces     1.00 / 0.00 (idempotent), unchanged
+    #:   cost            mean turns-to-detection 12.4 -> 13.1 on TRAIL
+    #:
+    #: GAIA improves on both axes; SWE-Bench keeps every detection and every
+    #: false trip and only fires later. 9 and 11 of 16 also beat the
+    #: consecutive rule, so this is a region rather than a tuned point, and
+    #: stall_m is the window size rather than a fitted value.
+    #:
+    #: The mechanism: one novel turn reset the consecutive counter, so an
+    #: agent that wanders -- re-reading the same dead ends with an occasional
+    #: new file in between -- never accumulated six in a row (three of four
+    #: live `dead_end_identical` runs were missed that way), while a healthy
+    #: run with six similar completions back to back tripped.
+    stall_rule: str = "window"
+    stall_k: int = STALL_K
+    stall_m: int = STALL_M
 
     def __post_init__(self) -> None:
         if self.action_only and self.novelty_only:
             raise ValueError(
                 "action_only and novelty_only are mutually exclusive ablations"
+            )
+        if self.stall_rule not in ("window", "consecutive"):
+            raise ValueError(
+                f"stall_rule must be 'window' or 'consecutive', got {self.stall_rule!r}"
+            )
+        if self.stall_rule == "window" and not 1 <= self.stall_k <= self.stall_m:
+            raise ValueError(
+                f"need 1 <= stall_k <= stall_m, got {self.stall_k} of {self.stall_m}"
             )
 
     @property
@@ -238,6 +295,9 @@ class Detector:
 
         self.loop_hits = 0
         self.stall_hits = 0
+        #: Stagnant-or-not for the last stall_m evidence-bearing readings.
+        #: Idempotent turns are not appended: they carry no evidence either way.
+        self._stall_history: deque[bool] = deque(maxlen=self.config.stall_m)
         self.readings: list[Reading] = []
 
         #: action string -> the observation it last produced. Populated only
@@ -316,9 +376,15 @@ class Detector:
         else:
             self.loop_hits = 0
             self.stall_hits = 0
+        if not idempotent:
+            self._stall_history.append(stagnant)
+        stall_recent = sum(self._stall_history)
 
         loop_trip = self.loop_hits >= self.config.trip_after_loop
-        stall_trip = self.stall_hits >= self.config.trip_after_stall
+        if self.config.stall_rule == "window":
+            stall_trip = stall_recent >= self.config.stall_k
+        else:
+            stall_trip = self.stall_hits >= self.config.trip_after_stall
         is_trip = loop_trip or stall_trip
         # A loop trip is the stronger claim (stagnant *and* confident), so it
         # wins the label when both hold.
@@ -338,6 +404,7 @@ class Detector:
             sim_ceiling=calibrator.sim_ceiling,
             novelty_floor=self.config.novelty_floor,
             causal_repeat=causal_repeat,
+            stall_recent=stall_recent,
         )
 
     def note_outcome(self, action_text: str, observation_text: str) -> bool:
@@ -370,6 +437,9 @@ class Detector:
         """Clear accumulated evidence. Called by the breaker on §8 transition 7."""
         self.loop_hits = 0
         self.stall_hits = 0
+        # Recovery must clear the window too, or the stagnant readings that
+        # caused the trip would re-trip the breaker on its first probe.
+        self._stall_history.clear()
 
     # -- standalone entry point -----------------------------------------------
 
@@ -437,6 +507,7 @@ class Detector:
             "turns": self._turn_index,
             "loop_hits": self.loop_hits,
             "stall_hits": self.stall_hits,
+            "stall_recent": sum(self._stall_history),
             "quadrants": self.quadrant_counts(),
             "calibrator": self.calibrator.snapshot(),
         }

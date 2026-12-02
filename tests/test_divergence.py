@@ -57,15 +57,28 @@ def test_trip_path_is_empty_when_nothing_fires():
 
 
 def test_stall_trip_is_labelled_stall():
-    """Six consecutive stagnant turns, never confident: the stall rule."""
+    """STALL_K stagnant turns, never confident: the default stall rule."""
     cal = Calibrator()
-    d = Detector(encoder=CountingEncoder(), config=PlateauConfig())
-    reading = None
-    for _ in range(6):
-        reading = d.classify(0.0, 0.0, cal)  # stagnant, not confident
+    config = PlateauConfig()
+    d = Detector(encoder=CountingEncoder(), config=config)
+    readings = [d.classify(0.0, 0.0, cal) for _ in range(config.stall_k)]
+    assert not any(r.is_trip for r in readings[:-1])
+    reading = readings[-1]
     assert reading.is_trip
     assert reading.trip_path == "stall"
     assert reading.confident is False
+    assert reading.stall_recent == config.stall_k
+
+
+def test_legacy_consecutive_stall_rule_is_unchanged():
+    """Six consecutive stagnant turns, never confident: the original rule."""
+    cal = Calibrator()
+    d = Detector(
+        encoder=CountingEncoder(), config=PlateauConfig(stall_rule="consecutive")
+    )
+    readings = [d.classify(0.0, 0.0, cal) for _ in range(6)]
+    assert not any(r.is_trip for r in readings[:-1])
+    assert readings[-1].is_trip and readings[-1].trip_path == "stall"
 
 
 def test_loop_trip_is_labelled_loop():

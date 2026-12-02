@@ -9,10 +9,28 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 First release prepared for distribution. Everything below is the work of turning
 a hackathon measurement artifact into an installable tool; the detector's
-behaviour is unchanged except where noted, and every published number in
-`metrics.json` still holds.
+behaviour is unchanged except where noted -- most importantly the stall rule --
+and every published number in `metrics.json` was regenerated against the code
+as it now ships.
 
 ### Added
+
+- **`PlateauGuard(config=...)`.** The guard built its own `PlateauConfig()` and
+  offered no way to change it short of hand-wiring a `Breaker`. The stricter
+  operating point, `PlateauConfig(trip_after_loop=4)`, is now one argument
+  (TRAIL recall 0.67 -> 0.60, false-trip 0.38 -> 0.31; live and long-trace
+  corpora unchanged).
+- **`PlateauConfig.stall_rule`, `stall_k`, `stall_m`**, and `Reading.stall_recent`.
+  See *Changed*.
+- **`eval/trail_onset.py`** maps each TRAIL error's annotated span onto a turn,
+  so a trip before the first error can be scored as premature.
+- **`scripts/trail_length_control.py`** -> `metrics.json -> trail_length_control`.
+  Places every detector against a step cap that reads no content, whole-trace
+  and onset-localized, and tests whether any dial separates pre- from
+  post-error turns inside a trace.
+- **`scripts/stall_rule_comparison.py`** -> `metrics.json -> stall_rule_comparison`.
+  The measurement behind the stall-rule change, on every corpus, through the
+  shipped `Breaker` as well as `Detector.run`.
 
 - **`plateau-breaker` CLI.** `plateau-breaker download` fetches the pinned
   encoder snapshot; `plateau-breaker status` reports the model, the resolved
@@ -40,6 +58,21 @@ behaviour is unchanged except where noted, and every published number in
 
 ### Changed
 
+- **The stall path trips on 10 stagnant readings among the last 16, not 6 in a
+  row.** The consecutive rule let one novel turn wipe all accumulated evidence,
+  so an agent wandering between the same dead ends never tripped (three of four
+  live `dead_end_identical` runs were missed that way), while a healthy run with
+  six similar completions back to back did. On TRAIL, `primary` mapping: recall
+  0.63 -> 0.67, false-trip 0.54 -> 0.38; under `strict`, 0.58 -> 0.66 and
+  0.66 -> 0.57. Live benchmark and long traces unchanged; mean turns-to-detection
+  12.4 -> 13.1. `stall_m` is the detector window, not a fitted value, and 9 and
+  11 of 16 also beat the old rule. **Behavioural change:** low-confidence stalls
+  now need more evidence before tripping. `PlateauConfig(stall_rule="consecutive")`
+  restores the previous behaviour exactly. The sweeps that vary
+  `trip_after_stall`, and the two TRAIL diagnostics that dissected the old
+  rule's false trips, are pinned to the consecutive rule so their published
+  results still describe what they measured.
+
 - **The package is now `plateau-breaker`, imported as `plateau_breaker`.**
   `plateau` is taken on PyPI by an unrelated project, so the original name was
   never installable.
@@ -65,6 +98,19 @@ behaviour is unchanged except where noted, and every published number in
 - Version is single-sourced from `plateau_breaker.__version__`.
 
 ### Fixed
+
+- `web/scripts/extract_metrics.mjs` copied each TRAIL score block whole, so the
+  per-trace `missed` / `false_tripped` name lists that `score()` now returns
+  would have put ~40 kB of trace ids into the console bundle. It now copies the
+  rate and count fields the panel renders, and nothing else.
+- `eval/floor_sweep.py` and `eval/separation_margin.py` still imported the
+  pre-rename `plateau` package and could not run; they import
+  `plateau_breaker` and were re-run.
+- `MiniLMEncoder.load` called `get_sentence_embedding_dimension`, renamed in
+  sentence-transformers 5.x; it now prefers `get_embedding_dimension` and falls
+  back for older releases.
+- `encoder.py` and `pyproject.toml` pointed at `tests/test_encoder_pin.py`,
+  which never existed; the pin check lives in `tests/test_packaging.py`.
 
 - **An installed package could not load its own encoder.** `MODELS_DIR` was
   `Path(__file__).parent.parent / "models"`, which from a wheel resolves to

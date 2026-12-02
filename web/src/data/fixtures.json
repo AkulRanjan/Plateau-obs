@@ -259,9 +259,6 @@
         "false_trip_rate": 0.5,
         "mean_turns_to_detection": 13.67,
         "missed": [],
-        "false_trips": [
-          "healthy_poller"
-        ],
         "detection_turn_index": {
           "runaway_paraphrase_loop": 9,
           "paraphrase_loop_varied_wording": 20,
@@ -275,7 +272,6 @@
         "false_trip_rate": 0,
         "mean_turns_to_detection": 13.67,
         "missed": [],
-        "false_trips": [],
         "detection_turn_index": {
           "runaway_paraphrase_loop": 9,
           "paraphrase_loop_varied_wording": 20,
@@ -287,34 +283,29 @@
       "plateau_action_only": {
         "recall": 1,
         "false_trip_rate": 1,
-        "mean_turns_to_detection": 5,
+        "mean_turns_to_detection": 9,
         "missed": [],
-        "false_trips": [
-          "healthy_invoice_batch",
-          "healthy_poller"
-        ],
         "detection_turn_index": {
-          "runaway_paraphrase_loop": 5,
-          "paraphrase_loop_varied_wording": 5,
-          "healthy_invoice_batch": 5,
-          "unreachable_target": 5,
-          "healthy_poller": 5
+          "runaway_paraphrase_loop": 9,
+          "paraphrase_loop_varied_wording": 9,
+          "healthy_invoice_batch": 9,
+          "unreachable_target": 9,
+          "healthy_poller": 9
         }
       },
       "plateau_novelty_only": {
-        "recall": 1,
+        "recall": 0.6667,
         "false_trip_rate": 0.5,
-        "mean_turns_to_detection": 15.67,
-        "missed": [],
-        "false_trips": [
-          "healthy_poller"
+        "mean_turns_to_detection": 21.5,
+        "missed": [
+          "unreachable_target"
         ],
         "detection_turn_index": {
-          "runaway_paraphrase_loop": 12,
-          "paraphrase_loop_varied_wording": 23,
+          "runaway_paraphrase_loop": 16,
+          "paraphrase_loop_varied_wording": 27,
           "healthy_invoice_batch": null,
-          "unreachable_target": 12,
-          "healthy_poller": 13
+          "unreachable_target": null,
+          "healthy_poller": 17
         }
       },
       "exact_match": {
@@ -322,11 +313,10 @@
         "false_trip_rate": 0,
         "mean_turns_to_detection": null,
         "missed": [
-          "runaway_paraphrase_loop",
           "paraphrase_loop_varied_wording",
+          "runaway_paraphrase_loop",
           "unreachable_target"
         ],
-        "false_trips": [],
         "detection_turn_index": {
           "runaway_paraphrase_loop": null,
           "paraphrase_loop_varied_wording": null,
@@ -340,12 +330,9 @@
         "false_trip_rate": 0.5,
         "mean_turns_to_detection": null,
         "missed": [
-          "runaway_paraphrase_loop",
           "paraphrase_loop_varied_wording",
+          "runaway_paraphrase_loop",
           "unreachable_target"
-        ],
-        "false_trips": [
-          "healthy_poller"
         ],
         "detection_turn_index": {
           "runaway_paraphrase_loop": null,
@@ -356,13 +343,12 @@
         }
       },
       "lexical": {
-        "recall": 0.6666666666666666,
+        "recall": 0.6667,
         "false_trip_rate": 0,
         "mean_turns_to_detection": 8,
         "missed": [
           "paraphrase_loop_varied_wording"
         ],
-        "false_trips": [],
         "detection_turn_index": {
           "runaway_paraphrase_loop": 8,
           "paraphrase_loop_varied_wording": null,
@@ -372,15 +358,11 @@
         }
       },
       "step_cap_25": {
-        "recall": 0.6666666666666666,
+        "recall": 0.6667,
         "false_trip_rate": 1,
         "mean_turns_to_detection": 27,
         "missed": [
           "unreachable_target"
-        ],
-        "false_trips": [
-          "healthy_invoice_batch",
-          "healthy_poller"
         ],
         "detection_turn_index": {
           "runaway_paraphrase_loop": 27,
@@ -395,11 +377,10 @@
         "false_trip_rate": 0,
         "mean_turns_to_detection": null,
         "missed": [
-          "runaway_paraphrase_loop",
           "paraphrase_loop_varied_wording",
+          "runaway_paraphrase_loop",
           "unreachable_target"
         ],
-        "false_trips": [],
         "detection_turn_index": {
           "runaway_paraphrase_loop": null,
           "paraphrase_loop_varied_wording": null,
@@ -478,29 +459,29 @@
           "plateau": {
             "n_positive": 38,
             "n_negative": 35,
-            "recall": 0.5789,
-            "false_trip_rate": 0.6571,
-            "n_detected": 22,
-            "n_false_trips": 23,
-            "mean_turns_to_detection": 11.91
+            "recall": 0.6579,
+            "false_trip_rate": 0.5714,
+            "n_detected": 25,
+            "n_false_trips": 20,
+            "mean_turns_to_detection": 12.8
           },
           "plateau_action_only": {
             "n_positive": 38,
             "n_negative": 35,
-            "recall": 1,
-            "false_trip_rate": 1,
-            "n_detected": 38,
-            "n_false_trips": 35,
-            "mean_turns_to_detection": 4.97
+            "recall": 0.9474,
+            "false_trip_rate": 0.8286,
+            "n_detected": 36,
+            "n_false_trips": 29,
+            "mean_turns_to_detection": 8.83
           },
           "plateau_novelty_only": {
             "n_positive": 38,
             "n_negative": 35,
-            "recall": 0.3421,
-            "false_trip_rate": 0.5429,
-            "n_detected": 13,
-            "n_false_trips": 19,
-            "mean_turns_to_detection": 15.85
+            "recall": 0.5526,
+            "false_trip_rate": 0.4857,
+            "n_detected": 21,
+            "n_false_trips": 17,
+            "mean_turns_to_detection": 14.9
           },
           "exact_match": {
             "n_positive": 38,
@@ -562,29 +543,29 @@
           "plateau": {
             "n_positive": 60,
             "n_negative": 13,
-            "recall": 0.6333,
-            "false_trip_rate": 0.5385,
-            "n_detected": 38,
-            "n_false_trips": 7,
-            "mean_turns_to_detection": 12.37
+            "recall": 0.6667,
+            "false_trip_rate": 0.3846,
+            "n_detected": 40,
+            "n_false_trips": 5,
+            "mean_turns_to_detection": 13.12
           },
           "plateau_action_only": {
             "n_positive": 60,
             "n_negative": 13,
-            "recall": 1,
-            "false_trip_rate": 1,
-            "n_detected": 60,
-            "n_false_trips": 13,
-            "mean_turns_to_detection": 4.98
+            "recall": 0.9333,
+            "false_trip_rate": 0.6923,
+            "n_detected": 56,
+            "n_false_trips": 9,
+            "mean_turns_to_detection": 8.75
           },
           "plateau_novelty_only": {
             "n_positive": 60,
             "n_negative": 13,
-            "recall": 0.45,
-            "false_trip_rate": 0.3846,
-            "n_detected": 27,
-            "n_false_trips": 5,
-            "mean_turns_to_detection": 14.07
+            "recall": 0.5667,
+            "false_trip_rate": 0.3077,
+            "n_detected": 34,
+            "n_false_trips": 4,
+            "mean_turns_to_detection": 14.88
           },
           "exact_match": {
             "n_positive": 60,
@@ -648,29 +629,29 @@
           "plateau": {
             "n_positive": 65,
             "n_negative": 8,
-            "recall": 0.6462,
-            "false_trip_rate": 0.375,
-            "n_detected": 42,
-            "n_false_trips": 3,
-            "mean_turns_to_detection": 12.02
+            "recall": 0.6615,
+            "false_trip_rate": 0.25,
+            "n_detected": 43,
+            "n_false_trips": 2,
+            "mean_turns_to_detection": 13.05
           },
           "plateau_action_only": {
             "n_positive": 65,
             "n_negative": 8,
-            "recall": 1,
-            "false_trip_rate": 1,
-            "n_detected": 65,
-            "n_false_trips": 8,
-            "mean_turns_to_detection": 4.98
+            "recall": 0.9077,
+            "false_trip_rate": 0.75,
+            "n_detected": 59,
+            "n_false_trips": 6,
+            "mean_turns_to_detection": 8.76
           },
           "plateau_novelty_only": {
             "n_positive": 65,
             "n_negative": 8,
-            "recall": 0.4615,
+            "recall": 0.5538,
             "false_trip_rate": 0.25,
-            "n_detected": 30,
+            "n_detected": 36,
             "n_false_trips": 2,
-            "mean_turns_to_detection": 13.5
+            "mean_turns_to_detection": 14.78
           },
           "exact_match": {
             "n_positive": 65,

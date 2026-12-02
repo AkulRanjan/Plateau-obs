@@ -45,7 +45,7 @@ from demo.live_world import TASK, TOOL_SCHEMA, execute, render_call  # noqa: E40
 #     from plateau_breaker import PlateauGuard
 #
 # enforce=True because this example demonstrates the breaker *vetoing* a tool
-# call. The shipped default is advisory — Plateau false-trips 0.54 of healthy
+# call. The shipped default is advisory — Plateau false-trips 0.38 of healthy
 # runs on real traces, so blocking is something you opt into after tuning.
 from plateau_breaker import PlateauGuard  # noqa: E402
 

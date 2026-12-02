@@ -136,8 +136,8 @@ class Breaker:
         calibrator: §5 calibrator. Survives recovery by design.
         enforce: whether a trip actually stops the agent. **Defaults to False.**
             On real agent traces (TRAIL, 148 traces) Plateau measures recall
-            0.63 at a false-trip rate of 0.54 -- it would halt more than half of
-            healthy runs. Blocking is therefore opt-in, and advisory is the
+            0.67 at a false-trip rate of 0.38 -- it would halt more than a third
+            of healthy runs. Blocking is therefore opt-in, and advisory is the
             honest default. The state machine is identical either way; only
             ``Decision.allowed`` differs. Read ``Decision.would_block`` for the
             verdict in both modes.
@@ -466,7 +466,7 @@ class Breaker:
                     action_text,
                     reason=(
                         f"loop_hits={reading.loop_hits} "
-                        f"stall_hits={reading.stall_hits} ({reading.trip_path}) "
+                        f"stall_hits={reading.stall_hits} stall_recent={reading.stall_recent} ({reading.trip_path}) "
                         f"while calibrating; novelty {reading.obs_novelty:.3f} vs "
                         f"fixed floor {self.novelty_floor}, action_sim "
                         f"{reading.action_sim:.3f} vs uncalibrated ceiling "
@@ -515,6 +515,7 @@ class Breaker:
                 action_text,
                 reason=(
                     f"loop_hits={reading.loop_hits} stall_hits={reading.stall_hits} "
+                    f"stall_recent={reading.stall_recent} "
                     f"({reading.quadrant.value}); "
                     f"action_sim {reading.action_sim:.3f} vs ceiling "
                     f"{self.calibrator.sim_ceiling:.3f}, novelty "
