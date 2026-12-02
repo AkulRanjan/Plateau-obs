@@ -7,6 +7,24 @@ Every number below was produced by a script in this repository and written to
 `metrics.json`. `scripts/check_readme.py` fails if a figure here is not backed
 by a measurement there.
 
+## Accuracy at a glance
+
+| corpus | recall | false-trip | negatives |
+|---|---|---|---|
+| TRAIL, 148 real annotated traces (`primary` labels) | 0.67 | 0.38 | 13 |
+| live agent benchmark, hosted LLMs | 0.40 | 0.00 | 13 |
+| hand-written long traces, `idempotent` declared | 1.00 | 0.00 | 2 |
+
+Three things to know before you use these numbers:
+
+- **Plateau stops more than a third of healthy real runs**, which is why
+  blocking is off by default ("Should you enforce?").
+- **On TRAIL, counting turns does as well.** A step cap that reads no content
+  beats every detector here, including Plateau ("Length control").
+- **The stall rule changed.** It now trips on 10 stagnant readings among the
+  last 16 rather than 6 in a row. That moved TRAIL from 0.63 / 0.54 to
+  0.67 / 0.38 and left the other two corpora unchanged ("The stall rule").
+
 ## Install
 
 ```bash
